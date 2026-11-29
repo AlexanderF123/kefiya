@@ -123,6 +123,18 @@
    "unique": 0
   },
   {
+   "default": "Manual",
+   "description": "Who started this fetch: the nightly Kefiya Schedule or a person. Set when the import is created, never changed afterwards.",
+   "fieldname": "fetch_trigger",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Fetch Trigger",
+   "no_copy": 1,
+   "options": "Manual\nScheduled",
+   "read_only": 1
+  },
+  {
    "allow_bulk_edit": 0,
    "allow_in_quick_entry": 0,
    "allow_on_submit": 0,
@@ -332,7 +344,7 @@
  "issingle": 0,
  "istable": 0,
  "max_attachments": 0,
- "modified": "2026-10-31 15:00:00.000000",
+ "modified": "2026-11-29 22:30:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Import",

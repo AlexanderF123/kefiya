@@ -729,3 +729,5 @@ The bank does not allow instant payments on this account. {0} therefore goes to 
 "left out at night: the bank asks for a release for it","nachts ausgelassen: die Bank verlangt dafür eine Freigabe"
 The result could not be shown.,Das Ergebnis lässt sich nicht anzeigen.
 not an account of this access,kein Konto dieses Zugangs
+Fetch Trigger,Ausgelöst durch
+"Who started this fetch: the nightly Kefiya Schedule or a person. Set when the import is created, never changed afterwards.",Wer diesen Abruf gestartet hat: der nächtliche Zeitplan oder eine Person. Wird beim Anlegen gesetzt und danach nicht mehr geändert.

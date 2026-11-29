@@ -358,11 +358,18 @@ def scheduled_import_fints_payments(manual=None):
             # transaction up to today ("immer vom Datum der letzten Umsaetze bis
             # heute"), clamped to the login's allowed look-back window. Overlap on
             # the last day is harmless -- duplicates are dropped by their hash.
+            #
+            # fetch_trigger says who started it. Until 29.11.2026 the only way
+            # to tell the night's fetch from a person's was the owner
+            # (Administrator), and a watchdog that asks at 09:00 "did the night
+            # deliver?" had to rely on that. A manual run of this same function
+            # (the "run now" button) is a person, so it stays "Manual".
             kefiya_import = frappe.get_doc({
                 'doctype': 'Kefiya Import',
                 'kefiya_login': login_name,
                 'from_date': resolve_incremental_from_date(bank_account, allowed_days),
                 'to_date': today,
+                'fetch_trigger': 'Manual' if manual else 'Scheduled',
             })
             kefiya_import.save()
 
