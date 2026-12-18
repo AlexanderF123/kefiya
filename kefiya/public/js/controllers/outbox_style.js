@@ -75,10 +75,18 @@ kefiya.outbox_style = function (root) {
 		"#zk tr.zk-filters details{position:relative;font-size:11px}",
 		"#zk tr.zk-filters summary{cursor:pointer;white-space:nowrap;",
 		"overflow:hidden;text-overflow:ellipsis}",
-		"#zk .zk-fset{position:absolute;z-index:5;background:var(--card-bg);",
+		"#zk .zk-fset{position:absolute;z-index:5;",
+		"background:var(--card-bg,#fff);box-shadow:0 4px 12px rgba(0,0,0,.12);",
 		"border:1px solid var(--border-color);border-radius:4px;padding:6px;",
 		"min-width:170px}",
 		"#zk .zk-fset label{display:block;white-space:nowrap;font-weight:400}",
+		// The browser's own check box, so a ticked one LOOKS ticked: the desk
+		// draws check boxes its own way, and outside its forms a ticked one
+		// looked like an empty one (18.12.2026).
+		"#zk .zk-fset input[type=checkbox]{-webkit-appearance:checkbox;",
+		"appearance:auto;width:14px;height:14px;margin:0 6px 0 0;",
+		"accent-color:#14532d;vertical-align:middle;cursor:pointer}",
+		"#zk .zk-fset label{cursor:pointer;padding:2px 0}",
 		"#zk tr.zk-row{cursor:pointer}",
 		"#zk tr.zk-row:hover{background:var(--fg-hover-color)}",
 		"#zk tr.zk-row:focus{outline:2px solid var(--primary);",
