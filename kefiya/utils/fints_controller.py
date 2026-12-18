@@ -41,6 +41,7 @@ from kefiya.utils import release_outcome
 from kefiya.utils import resume_point
 from kefiya.utils import sepa_descriptor
 from kefiya.utils import tan_challenge
+from kefiya.utils import upd_accounts
 from kefiya.utils import vop_report
 from kefiya.utils import vop_rule
 from kefiya.utils.fints_interactive import FinTSInteractive  # noqa: F401
@@ -1550,14 +1551,14 @@ class FinTSController(TanSession):
 
         return fetch(
             dialog,
-            lambda touchdown: hkkaz(
+            lambda touchdown: self._complete_account(hkkaz(
                 account=hkkaz._fields["account"].type.from_sepa_account(
                     account),
                 all_accounts=False,
                 date_start=start_date,
                 date_end=end_date,
                 touchdown_point=touchdown,
-            ),
+            )),
             both_parts,
             "HIKAZ",
         )
@@ -1713,7 +1714,7 @@ class FinTSController(TanSession):
         ).format(self.kefiya_login.name) + " " + again)
 
 
-    def _require_fints_account(self, iban=None):
+    def _require_fints_account(self, iban=None, reading=False):
         """Resolve the login's FinTS account, or fail with a usable message.
 
         python-fints dereferences ``account.iban`` unguarded, so handing it a
@@ -1725,15 +1726,40 @@ class FinTSController(TanSession):
         carries no IBAN at all (credit cards), which cannot be addressed this
         way at all.
 
+        With ``reading`` -- balance and bookings, never an order -- an account
+        missing from the SEPA list is looked up in the bank's full account
+        list (HIUPD) and addressed by its account number. That is how loans,
+        savings and other accounts without SEPA payments are read. See
+        upd_accounts.
+
         :param iban: IBAN to look up; defaults to the login's account IBAN
+        :param reading: True for reads only; an order never gets such an
+            account
         :return: the matching SEPAAccount (never None)
         """
         if iban is None:
             iban = self.kefiya_login.account_iban
 
+        self._address_by_number(None)
         account = self.get_fints_account_by_iban(iban)
         if account is not None:
             return account
+
+        listed = self._listed_accounts()
+        if reading:
+            entry = upd_accounts.find(listed, iban)
+            if entry is not None:
+                if not upd_accounts.readable(entry):
+                    frappe.throw(_(
+                        "The bank lists account {0} of login {1} ({2}), but"
+                        " allows neither balance nor bookings to be read for"
+                        " it."
+                    ).format(
+                        _mask_iban(iban), self.kefiya_login.name,
+                        _(entry.get("kind") or "unknown type"),
+                    ))
+                return self._account_from_upd(entry, iban)
+        self._log_listed_accounts(listed, iban)
 
         # `fints_accounts` is only set once __fetch_fints_accounts() succeeded;
         # read it defensively, since this is the error path and must not raise
@@ -1752,7 +1778,7 @@ class FinTSController(TanSession):
         if rest > 0:
             shown.append(_("and {0} more").format(rest))
 
-        frappe.throw(_(
+        message = _(
             "No FinTS account matching IBAN {0} for login {1}. "
             "The bank offered: {2}. Accounts without an IBAN "
             "(e.g. credit cards) cannot be fetched this way."
@@ -1760,7 +1786,114 @@ class FinTSController(TanSession):
             _mask_iban(iban),
             self.kefiya_login.name,
             ", ".join(shown) or "<none>",
-        ))
+        )
+        if listed:
+            message += " " + _(
+                "The bank's full account list names {0} accounts; it is in"
+                " the Error Log."
+            ).format(len(listed))
+        frappe.throw(message)
+
+    def _listed_accounts(self):
+        """The bank's full account list (HIUPD), or [] -- never raises."""
+        try:
+            return upd_accounts.listed_accounts(
+                getattr(self, "fints_connection", None))
+        except Exception:
+            return []
+
+    def _log_listed_accounts(self, listed, iban):
+        """Write the bank's full account list to the Error Log, masked.
+
+        So that an account kefiya cannot find can be looked up in what the
+        bank actually sent -- with the last four digits, the account type and
+        the reads the bank allows, not more. Never raises: this is the error
+        path of another failure.
+        """
+        if not listed:
+            return
+        try:
+            lines = upd_accounts.describe(listed, iban)
+            frappe.log_error(
+                title=_("Kefiya: account not in the SEPA list -- the bank's"
+                        " full account list"),
+                message="{0}\n{1}: {2}\n\n{3}".format(
+                    self.kefiya_login.name,
+                    _("Looked for"),
+                    _mask_iban(iban),
+                    "\n".join(lines),
+                ),
+            )
+        except Exception:
+            pass
+
+    def _account_from_upd(self, entry, iban):
+        """A SEPAAccount for an account the bank lists only on HIUPD.
+
+        The BIC is borrowed from an account of the same bank in the SEPA
+        list: python-fints reads the country of the national account (KTV)
+        from it. On the international account (KTI1) it is dropped again
+        when there is no IBAN -- see upd_accounts.fill_national.
+        """
+        from fints.models import SEPAAccount
+
+        bank_code = entry.get("bank_code") \
+            or upd_accounts.bank_code_of_iban(iban) \
+            or str(self.kefiya_login.get("blz") or "")
+        bic = None
+        for acc in (getattr(self, "fints_accounts", None) or []):
+            value = acc.get("bic") if isinstance(acc, dict) \
+                else getattr(acc, "bic", None)
+            same_bank = (acc.get("blz") if isinstance(acc, dict)
+                         else getattr(acc, "blz", None)) == bank_code
+            if value and (same_bank or bic is None):
+                bic = value
+                if same_bank:
+                    break
+
+        account = SEPAAccount(
+            iban=entry.get("iban") or None,
+            bic=bic,
+            accountnumber=entry.get("account_number"),
+            subaccount=entry.get("subaccount") or None,
+            blz=bank_code,
+        )
+        if account.iban:
+            # quirk 4 completes the KTI1 from what it knows by IBAN
+            known = getattr(self.fints_connection, "quirk_accounts", None)
+            if not isinstance(known, dict):
+                known = {}
+            known[account.iban] = account
+            try:
+                self.fints_connection.quirk_accounts = known
+            except Exception:
+                pass
+        else:
+            self._address_by_number(account)
+        return account
+
+    def _address_by_number(self, account):
+        """Tell the connection which account goes by number alone, or None."""
+        try:
+            self.fints_connection.quirk_national_account = account
+        except Exception:
+            pass
+
+    def _complete_account(self, segment):
+        """Quirk 4 and the national part, on a segment kefiya builds itself.
+
+        The connection does the same on the first segment it sends; a
+        statement that comes in pages sends the later ones past that hook.
+        """
+        conn = getattr(self, "fints_connection", None)
+        try:
+            fints_bank_quirks.complete_international_account(
+                segment, getattr(conn, "quirk_accounts", None))
+            upd_accounts.fill_national(
+                segment, getattr(conn, "quirk_national_account", None))
+        except Exception:
+            pass
+        return segment
 
     def get_fints_account_by_nr(self, account_nr):
         """Get FinTS account by account number.
@@ -1809,7 +1942,7 @@ class FinTSController(TanSession):
         # request to go out on a dialog the bank had not let through (the
         # original's #20).
         with self.trusted_client_context():
-            account = self._require_fints_account()
+            account = self._require_fints_account(reading=True)
             return json.loads(
                 json.dumps(
                     self._get_transactions_checked(
@@ -1855,7 +1988,7 @@ class FinTSController(TanSession):
             end_date = now_datetime().date()
 
         with self.client_session():
-            account = self._require_fints_account()
+            account = self._require_fints_account(reading=True)
 
             # Through _get_transactions_raw, not the library's public call:
             # that one dies on the camt unpacking as soon as the bank answers
@@ -2065,15 +2198,15 @@ class FinTSController(TanSession):
             return rows
 
         with self.client_session():
-            account = self._require_fints_account(iban)
+            account = self._require_fints_account(iban, reading=True)
             with conn._get_dialog() as dialog:
                 hksal = conn._find_highest_supported_command(
                     HKSAL5, HKSAL6, HKSAL7)
-                seg = hksal(
+                seg = self._complete_account(hksal(
                     account=hksal._fields["account"].type.from_sepa_account(
                         account),
                     all_accounts=False,
-                )
+                ))
                 result = conn._send_with_possible_retry(
                     dialog, seg, _extract)
                 if isinstance(result, NeedTANResponse):
@@ -2287,7 +2420,7 @@ class FinTSController(TanSession):
         if end_date is None:
             end_date = now_datetime().date() - relativedelta(days=1)
         with self.client_session():
-            account = self._require_fints_account()
+            account = self._require_fints_account(reading=True)
             return self.fints_connection.get_transactions_xml(
                 account, start_date, end_date)
 

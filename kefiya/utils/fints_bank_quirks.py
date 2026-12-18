@@ -210,6 +210,15 @@ def with_bank_quirks(base):
                     command_seg, getattr(self, "quirk_accounts", None))
             except Exception:
                 pass  # the library's segment, as it would have gone anyway
+            # An account the bank lists without an IBAN (HIUPD only): set by
+            # the controller for reads of exactly that account, None
+            # otherwise. See upd_accounts.fill_national.
+            try:
+                from kefiya.utils.upd_accounts import fill_national
+                fill_national(
+                    command_seg, getattr(self, "quirk_national_account", None))
+            except Exception:
+                pass
             return super()._send_with_possible_retry(dialog, command_seg, resume_func)
 
         def _need_twostep_tan_for_segment(self, seg):

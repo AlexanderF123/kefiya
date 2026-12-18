@@ -1184,3 +1184,15 @@ left of the limit {0},Rest Limit {0}
 No transfer limit known,Kein Überweisungslimit bekannt
 "The bank refused this order as a double submission (9390): it already holds the same order -- very probably from the release given before. Do NOT send it again. The account is fetched again shortly; once the booking is there, the order is marked as sent. Look in your online banking if in doubt.","Die Bank hat diesen Auftrag als Doppeleinreichung abgelehnt (9390): Sie hat denselben Auftrag bereits -- sehr wahrscheinlich aus der zuvor gegebenen Freigabe. Bitte NICHT noch einmal senden. Das Konto wird gleich erneut abgerufen; sobald die Buchung da ist, wird der Auftrag als gesendet markiert. Im Zweifel im Online-Banking nachsehen."
 Already at the bank,Schon bei der Bank
+"The bank lists account {0} of login {1} ({2}), but allows neither balance nor bookings to be read for it.","Die Bank führt das Konto {0} des Zugangs {1} ({2}), erlaubt dafür aber weder Saldo- noch Umsatzabfrage."
+unknown type,unbekannte Kontoart
+"The bank's full account list names {0} accounts; it is in the Error Log.","Die vollständige Kontenliste der Bank nennt {0} Konten; sie steht im Error Log."
+Kefiya: account not in the SEPA list -- the bank's full account list,Kefiya: Konto nicht in der SEPA-Liste -- vollständige Kontenliste der Bank
+Looked for,Gesucht
+Giro account,Girokonto
+Savings account,Sparkonto
+Fixed deposit,Festgeld
+Securities account,Depot
+Fund account,Fondsdepot
+Building society,Bausparvertrag
+Insurance,Versicherung
