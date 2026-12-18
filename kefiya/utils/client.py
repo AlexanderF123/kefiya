@@ -157,6 +157,12 @@ def _fetch_scope(scope):
     return scope if scope in FETCH_SCOPES else FETCH_ALL
 
 
+def _disabled_bank_accounts():
+    """The names of the disabled Bank Accounts -- closed accounts."""
+    return set(frappe.get_all("Bank Account", filters={"disabled": 1},
+                              pluck="name"))
+
+
 @frappe.whitelist()
 def get_fetch_groups(include_all: int | str = 0):
     """Group the logins into sets that may be fetched in parallel.
@@ -197,9 +203,15 @@ def get_fetch_groups(include_all: int | str = 0):
     rows = frappe.get_list(
         "Kefiya Login",
         fields=["name", "blz", "fints_login", "account_iban", "skip_fetch",
-                "account_kind", "fetch_interval_days", "last_fetch_attempt"],
+                "account_kind", "fetch_interval_days", "last_fetch_attempt",
+                "bank_account"],
         limit_page_length=0,
     )
+    # A disabled Bank Account is an account that is closed: no run fetches
+    # it, not even "Alles abrufen" (include_all) -- that one reaches past
+    # "Vom Abruf ausnehmen", not past a closed account (18.12.2026, two
+    # loans paid off long ago).
+    closed = _disabled_bank_accounts()
 
     from frappe.utils import cint
 
@@ -207,6 +219,8 @@ def get_fetch_groups(include_all: int | str = 0):
     groups = {}
     for row in rows:
         if not row.get("account_iban"):
+            continue
+        if row.get("bank_account") in closed:
             continue
         if row.get("skip_fetch") and not everything:
             continue
@@ -861,8 +875,13 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
 
         # "Vom Abruf ausnehmen" holds for every run but the one that asks for
         # everything (include_all, "Alles abrufen").
-        if not cint(include_all) and frappe.db.get_value(
-                "Kefiya Login", kefiya_login, "skip_fetch"):
+        bank_account_closed = frappe.db.get_value(
+            "Bank Account", frappe.db.get_value(
+                "Kefiya Login", kefiya_login, "bank_account") or "",
+            "disabled")
+        excluded = not cint(include_all) and frappe.db.get_value(
+            "Kefiya Login", kefiya_login, "skip_fetch")
+        if bank_account_closed or excluded:
             return {
                 "transactions": {"status": "skipped"},
                 "skipped": True,
