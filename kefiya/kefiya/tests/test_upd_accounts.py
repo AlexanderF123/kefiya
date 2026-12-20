@@ -340,3 +340,71 @@ class TestTheLoginForm(unittest.TestCase):
         self.assertLess(dialog.index("primary_action()"),
                         dialog.index('method: "add_missing_accounts"'))
         self.assertIn("input.kefiya-missing:checked", dialog)
+
+
+class TestBalanceOnly(unittest.TestCase):
+    """20.12.2026: a loan and two guarantees whose list names HKSAL alone
+    were asked for bookings, refused with 9370, and the whole fetch failed --
+    the balance the bank would have given included."""
+
+    def test_balance_and_no_bookings(self):
+        self.assertTrue(upd_accounts.balance_only({"allowed": {"HKSAL"}}))
+        self.assertTrue(upd_accounts.balance_only(
+            {"allowed": {"HKSAL", "HKPRO"}}))
+
+    def test_bookings_listed_or_nothing_known(self):
+        self.assertFalse(upd_accounts.balance_only(
+            {"allowed": {"HKSAL", "HKKAZ"}}))
+        self.assertFalse(upd_accounts.balance_only(
+            {"allowed": {"HKSAL", "HKCAZ"}}))
+        self.assertFalse(upd_accounts.balance_only({"allowed": set()}))
+        self.assertFalse(upd_accounts.balance_only(None))
+        self.assertFalse(upd_accounts.balance_only({"allowed": {"HKPRO"}}))
+
+
+class TestTheFetchGoesOn(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(UTILS, "client.py"), encoding="utf-8") as h:
+            cls.client = h.read()
+        with open(CONTROLLER, encoding="utf-8") as h:
+            cls.controller = h.read()
+
+    def _body(self, source, name):
+        start = source.index("def {0}(".format(name))
+        end = source.find("\ndef ", start + 10)
+        return source[start:end]
+
+    def test_bookings_are_not_asked_where_the_bank_keeps_none(self):
+        for name in ("get_fints_transactions",
+                     "get_fints_pending_transactions",
+                     "get_fints_transactions_xml"):
+            body = self._body(self.controller, name)
+            self.assertLess(
+                body.index("self._require_fints_account(reading=True)"),
+                body.index("self._refuse_bookings_not_offered()"), name)
+
+    def test_fetch_all_goes_on_with_the_balance(self):
+        body = self._body(self.client, "fetch_all")
+        branch = body.split("if isinstance(e, BookingsNotOffered):")[1]
+        branch = branch.split("_discard_draft_import(kefiya_import.name)\n")[0]
+        self.assertIn('"status": "not_offered"', branch)
+        self.assertIn("rollback=False", branch)
+        self.assertIn("return fetch_extras(", branch)
+
+    def test_the_series_lock_is_let_go_before_the_bank(self):
+        """20.12.2026: nine accesses failed with 1205 Lock wait timeout on
+        Kefiya Import's naming series, held for a whole bank dialog."""
+        body = self._body(self.client, "fetch_all")
+        save = body.index("kefiya_import.save()")
+        commit = body.index("frappe.db.commit()", save)
+        bank = body.index("import_fints_transactions(", save)
+        self.assertLess(commit, bank)
+        self.assertIn("_discard_draft_import(kefiya_import.name)\n", body)
+
+    def test_a_failed_fetch_leaves_no_draft(self):
+        body = self._body(self.client, "_discard_draft_import")
+        self.assertLess(body.index("frappe.db.rollback()"),
+                        body.index("frappe.delete_doc("))
+        self.assertIn('"docstatus") == 0', body)

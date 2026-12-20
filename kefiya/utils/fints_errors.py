@@ -27,3 +27,15 @@ class TanInteractionRequired(InitFailedException):
     wissen wollen, dass es nicht geklappt hat, fangen weiter das Oberste;
     wer die Freigabe abwarten will, fangt dieses hier zuerst.
     """
+
+
+class BookingsNotOffered(Exception):
+    """Die Bank fuehrt fuer dieses Konto nur den Saldo, keine Umsaetze.
+
+    Ihre Kontenliste (HIUPD) nennt fuer das Konto HKSAL, aber weder HKKAZ
+    noch HKCAZ. Gefragt hat kefiya trotzdem, und die Sparkasse antwortete
+    am 20.12.2026 fuer ein Darlehen und zwei Avale mit "9370 Es liegt keine
+    Auftragsberechtigung im Institut vor" -- der ganze Abruf galt als
+    gescheitert, auch der Saldo, den die Bank herausgegeben haette. Kein
+    Fehler: der Abruf faehrt ohne Umsaetze fort.
+    """

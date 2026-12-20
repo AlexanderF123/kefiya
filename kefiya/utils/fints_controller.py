@@ -59,6 +59,7 @@ PARKED_CHALLENGE_MAX_AGE_HOURS = 24
 # wohnen sie in fints_errors. Die Namen bleiben hier sichtbar, weil client.py
 # sie an drei Stellen von hier holt.
 from kefiya.utils.fints_errors import (  # noqa: F401
+    BookingsNotOffered,
     InitFailedException,
     TanInteractionRequired,
 )
@@ -1769,6 +1770,10 @@ class FinTSController(TanSession):
         listed = self._listed_accounts() if reading else []
         if listed:
             self._keep_listed_accounts(listed)
+        # What the bank's list says about this very account, for the reads
+        # that follow (_refuse_bookings_not_offered).
+        self.listed_entry = upd_accounts.find(listed, iban) if listed \
+            else None
         account = self.get_fints_account_by_iban(iban)
         if account is not None:
             return account
@@ -1830,6 +1835,18 @@ class FinTSController(TanSession):
                 getattr(self, "fints_connection", None))
         except Exception:
             return []
+
+    def _refuse_bookings_not_offered(self):
+        """Stop before asking for bookings the bank does not offer here.
+
+        Raises BookingsNotOffered when the bank's list names the balance and
+        no booking read for the account _require_fints_account just resolved.
+        The caller goes on with the balance; see fints_errors.
+        """
+        if upd_accounts.balance_only(getattr(self, "listed_entry", None)):
+            raise BookingsNotOffered(_(
+                "The bank shows only the balance for this account, no"
+                " bookings."))
 
     def _keep_listed_accounts(self, listed):
         """Keep the bank's full list on the login, if it changed. Never raises.
@@ -1989,6 +2006,7 @@ class FinTSController(TanSession):
         # original's #20).
         with self.trusted_client_context():
             account = self._require_fints_account(reading=True)
+            self._refuse_bookings_not_offered()
             return json.loads(
                 json.dumps(
                     self._get_transactions_checked(
@@ -2035,6 +2053,7 @@ class FinTSController(TanSession):
 
         with self.client_session():
             account = self._require_fints_account(reading=True)
+            self._refuse_bookings_not_offered()
 
             # Through _get_transactions_raw, not the library's public call:
             # that one dies on the camt unpacking as soon as the bank answers
@@ -2467,6 +2486,7 @@ class FinTSController(TanSession):
             end_date = now_datetime().date() - relativedelta(days=1)
         with self.client_session():
             account = self._require_fints_account(reading=True)
+            self._refuse_bookings_not_offered()
             return self.fints_connection.get_transactions_xml(
                 account, start_date, end_date)
 
