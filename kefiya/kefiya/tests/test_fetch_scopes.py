@@ -25,15 +25,23 @@ class TestTheServer(unittest.TestCase):
     def setUp(self):
         self.client = _read("utils", "client.py")
 
-    def test_everything_skips_neither_exclusion_nor_rhythm(self):
+    def test_everything_skips_the_rhythm_not_the_exclusion(self):
+        """20.12.2026: every excluded access was a closed account or a repaid
+        loan, and "Alles abrufen" reported each as a failure. Excluded stays
+        excluded; "Alles" reaches only past the fetch rhythm."""
         groups = self.client.split("def get_fetch_groups(")[1].split(
             "\ndef ")[0]
-        self.assertIn('if row.get("skip_fetch") and not everything:', groups)
+        self.assertIn('if row.get("skip_fetch"):\n            continue',
+                      groups)
+        self.assertNotIn('if row.get("skip_fetch") and not everything:',
+                         groups)
         self.assertIn("if not everything and not fetch_rhythm.due_now(row):",
                       groups)
         fetch = self.client.split("def fetch_all(")[1].split("\ndef ")[0]
-        self.assertIn("excluded = not cint(include_all) and"
-                      " frappe.db.get_value(", fetch)
+        self.assertIn("excluded = frappe.db.get_value(\n"
+                      '            "Kefiya Login", kefiya_login,'
+                      ' "skip_fetch")', fetch)
+        self.assertNotIn("not cint(include_all) and", fetch)
 
     def test_a_closed_account_is_never_fetched(self):
         """18.12.2026: two loans paid off long ago turned up in "Alles
@@ -41,7 +49,7 @@ class TestTheServer(unittest.TestCase):
         groups = self.client.split("def get_fetch_groups(")[1].split(
             "\ndef ")[0]
         self.assertLess(groups.index('if row.get("bank_account") in closed:'),
-                        groups.index('if row.get("skip_fetch") and not'))
+                        groups.index('if row.get("skip_fetch"):'))
         fetch = self.client.split("def fetch_all(")[1].split("\ndef ")[0]
         self.assertIn("if bank_account_closed or excluded:", fetch)
 
