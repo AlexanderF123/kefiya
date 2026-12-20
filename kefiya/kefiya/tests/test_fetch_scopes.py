@@ -32,8 +32,18 @@ class TestTheServer(unittest.TestCase):
         self.assertIn("if not everything and not fetch_rhythm.due_now(row):",
                       groups)
         fetch = self.client.split("def fetch_all(")[1].split("\ndef ")[0]
-        self.assertIn("if not cint(include_all) and frappe.db.get_value(",
-                      fetch)
+        self.assertIn("excluded = not cint(include_all) and"
+                      " frappe.db.get_value(", fetch)
+
+    def test_a_closed_account_is_never_fetched(self):
+        """18.12.2026: two loans paid off long ago turned up in "Alles
+        abrufen". A disabled Bank Account is left out of every run."""
+        groups = self.client.split("def get_fetch_groups(")[1].split(
+            "\ndef ")[0]
+        self.assertLess(groups.index('if row.get("bank_account") in closed:'),
+                        groups.index('if row.get("skip_fetch") and not'))
+        fetch = self.client.split("def fetch_all(")[1].split("\ndef ")[0]
+        self.assertIn("if bank_account_closed or excluded:", fetch)
 
     def test_the_options_reach_the_worker(self):
         start = self.client.split("def start_fetch_group(")[1].split(

@@ -327,6 +327,35 @@ class TestTheChoicesAreRemembered(unittest.TestCase):
                         "over the ones that do not.")
 
 
+class TestTheFilterStays(unittest.TestCase):
+    """18.12.2026: "die Statusfilter kann man nicht waehlen ... die
+    Einstellung soll gespeichert werden". Checked in a browser: with the
+    desk's way of drawing check boxes a ticked one looked empty, and a stale
+    copy in the user settings undid the choice after a reload."""
+
+    def test_the_newer_copy_wins(self):
+        body = _source().split("kefiya.outbox_settings = {")[1].split(
+            "kefiya.payment_outbox")[0]
+        self.assertIn("value = Object.assign({}, value, { saved_at: "
+                      "Date.now() });", body)
+        self.assertIn("Number(local.saved_at || 0) > Number(server.saved_at"
+                      " || 0)", body)
+
+    def test_a_ticked_box_looks_ticked(self):
+        style = _read_style()
+        self.assertIn("#zk .zk-fset input[type=checkbox]"
+                      "{-webkit-appearance:checkbox;", style)
+
+
+def _read_style():
+    import os
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(os.path.join(os.path.dirname(os.path.dirname(here)), "public",
+                           "js", "controllers", "outbox_style.js"),
+              encoding="utf-8") as handle:
+        return handle.read()
+
+
 class TestEverySortableColumnSortsByWhatItShows(unittest.TestCase):
 
     def test_each_column_carries_its_own_sort_key(self):

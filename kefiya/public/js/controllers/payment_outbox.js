@@ -243,19 +243,30 @@ kefiya.outbox_settings = {
 	doctype: "Kefiya Transfer",
 	key: "kefiya_payment_outbox",
 
+	// Two copies: the user settings, which follow the user to another
+	// browser, and the browser's own. The newer one wins, and on equal or
+	// unknown age the user settings. Taking the user settings whatever their
+	// age let a copy the server never got (its save failed) undo every
+	// choice made since -- on 18.12.2026 the status filter "did not stay".
 	read: function () {
+		let server = null, local = null;
 		try {
 			const stored = (frappe.model.user_settings || {})[this.doctype];
-			if (stored && stored[this.key]) return stored[this.key];
+			if (stored && stored[this.key]) server = stored[this.key];
 		} catch (ignored) {}
 		try {
 			const raw = window.localStorage.getItem(this.key);
-			if (raw) return JSON.parse(raw);
+			if (raw) local = JSON.parse(raw);
 		} catch (ignored) {}
-		return {};
+		if (server && local) {
+			return Number(local.saved_at || 0) > Number(server.saved_at || 0)
+				? local : server;
+		}
+		return server || local || {};
 	},
 
 	write: function (value) {
+		value = Object.assign({}, value, { saved_at: Date.now() });
 		try {
 			window.localStorage.setItem(this.key, JSON.stringify(value));
 		} catch (ignored) {}

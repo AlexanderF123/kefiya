@@ -245,11 +245,7 @@ SEPA transfer — one banking day,SEPA-Überweisung — ein Bankarbeitstag
 Execution date has passed,Ausführungstermin liegt in der Vergangenheit
 "{0} is dated {1}, which has passed, and the bank is meant to hold it until then. A bank cannot execute an order in the past. Change the date, or set it to be held here and sent on the day.",{0} ist auf den {1} datiert — der ist vorbei — und die Bank soll den Auftrag bis dahin halten. Eine Bank kann keinen Auftrag in der Vergangenheit ausführen. Bitte das Datum ändern oder den Auftrag hier halten lassen und am Termin senden.
 Refused by the bank,Von der Bank abgelehnt
-"The bank refused this order. It was NOT sent.
-
-{0}","Die Bank hat diesen Auftrag abgelehnt. Er wurde NICHT abgesendet.
-
-{0}"
+The bank refused this order. It was NOT sent.,Die Bank hat diesen Auftrag abgelehnt. Er wurde NICHT abgesendet.
 What the bank said:,Was die Bank gesagt hat:
 What this means:,Was das bedeutet:
 The bank could not process the message at all. Nothing was sent.,Die Bank konnte die Nachricht gar nicht verarbeiten. Es wurde nichts gesendet.
@@ -1184,3 +1180,16 @@ left of the limit {0},Rest Limit {0}
 No transfer limit known,Kein Überweisungslimit bekannt
 "The bank refused this order as a double submission (9390): it already holds the same order -- very probably from the release given before. Do NOT send it again. The account is fetched again shortly; once the booking is there, the order is marked as sent. Look in your online banking if in doubt.","Die Bank hat diesen Auftrag als Doppeleinreichung abgelehnt (9390): Sie hat denselben Auftrag bereits -- sehr wahrscheinlich aus der zuvor gegebenen Freigabe. Bitte NICHT noch einmal senden. Das Konto wird gleich erneut abgerufen; sobald die Buchung da ist, wird der Auftrag als gesendet markiert. Im Zweifel im Online-Banking nachsehen."
 Already at the bank,Schon bei der Bank
+"The bank lists account {0} of login {1} ({2}), but allows neither balance nor bookings to be read for it.","Die Bank führt das Konto {0} des Zugangs {1} ({2}), erlaubt dafür aber weder Saldo- noch Umsatzabfrage."
+unknown type,unbekannte Kontoart
+"The bank's full account list names {0} accounts; it is in the Error Log.","Die vollständige Kontenliste der Bank nennt {0} Konten; sie steht im Error Log."
+Kefiya: account not in the SEPA list -- the bank's full account list,Kefiya: Konto nicht in der SEPA-Liste -- vollständige Kontenliste der Bank
+Looked for,Gesucht
+Giro account,Girokonto
+Savings account,Sparkonto
+Fixed deposit,Festgeld
+Securities account,Depot
+Fund account,Fondsdepot
+Building society,Bausparvertrag
+Insurance,Versicherung
+"The bank no longer accepts the SEPA format {0} for this kind of order. kefiya has noted that: when you send the order again, it is built in {1}. Nothing was sent again automatically.","Die Bank nimmt das SEPA-Format {0} für diese Auftragsart nicht mehr an. kefiya hat sich das gemerkt: Wenn Sie den Auftrag erneut senden, wird er in {1} erstellt. Es wurde nichts automatisch erneut gesendet."
