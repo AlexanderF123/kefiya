@@ -72,6 +72,17 @@ frappe.ui.form.on('Kefiya Login', {
 			});
 		}
 
+		// Darlehen, Avale, Sparkonten: die Bank nennt sie in ihrer
+		// vollstaendigen Kontenliste, nicht in der SEPA-Liste. Gibt es dazu
+		// ein Bankkonto, legt dieser Knopf den Login an -- nach Rueckfrage.
+		if (!frm.doc.__unsaved) {
+			frm.add_custom_button(__("Create missing accounts"), function() {
+				frm.call("missing_accounts").then((r) => {
+					kefiya_missing_accounts_dialog(frm, (r && r.message) || {});
+				});
+			});
+		}
+
 		if (frm.doc.account_iban) {
 			// Primary action: pull current transactions + everything else the
 			// bank offers. The button greys out while the fetch runs so it
@@ -327,5 +338,84 @@ function kefiya_add_account_dialog(frm, open_ones) {
 			});
 		}
 	});
+	dialog.show();
+}
+
+// Was "Fehlende Konten anlegen" anlegen wuerde: je Konto der Bank eine Zeile,
+// mit Haken nur dort, wo ein Login angelegt werden kann. Angelegt wird erst
+// nach "Anlegen", und nur das Angehakte.
+const KEFIYA_MISSING_STATUS = {
+	add: __("Will be created"),
+	has_login: __("Already has a login"),
+	no_bank_account: __("No bank account found"),
+	ambiguous: __("Several bank accounts fit"),
+	iban_differs: __("Bank account has another IBAN"),
+	no_iban: __("No IBAN known"),
+	disabled: __("Bank account is disabled"),
+	no_ledger_account: __("Bank account has no ledger account"),
+	no_company: __("Bank account has no company"),
+};
+
+function kefiya_missing_accounts_dialog(frm, answer) {
+	const esc = frappe.utils.escape_html;
+	if (!answer.listed) {
+		frappe.msgprint(__("The bank's full account list is not known yet for this access. Press \"Load accounts\" first, then try again."));
+		return;
+	}
+	const rows = answer.rows || [];
+	const addable = rows.filter((row) => row.status === "add");
+	const lines = rows.map((row, index) => {
+		const check = row.status === "add"
+			? `<input type="checkbox" class="kefiya-missing" data-index="${index}" checked>`
+			: "";
+		return `<tr>
+			<td>${check}</td>
+			<td>${esc(row.number || "")}</td>
+			<td>${esc(__(row.kind || "") || "")}</td>
+			<td>${esc(row.bank_account || "")}</td>
+			<td>${esc(KEFIYA_MISSING_STATUS[row.status] || row.status || "")}</td>
+		</tr>`;
+	}).join("");
+	const dialog = new frappe.ui.Dialog({
+		title: __("Create missing accounts"),
+		size: "extra-large",
+		fields: [{
+			fieldtype: "HTML",
+			fieldname: "table",
+			options: `<p class="text-muted">${esc(__("Company, ledger account and name are taken from the bank account. The new logins only read balance and bookings."))}</p>
+				<table class="table table-bordered table-sm">
+					<thead><tr>
+						<th></th><th>${esc(__("Account"))}</th><th>${esc(__("Kind"))}</th>
+						<th>${esc(__("Bank Account"))}</th><th>${esc(__("Status"))}</th>
+					</tr></thead>
+					<tbody>${lines}</tbody>
+				</table>`
+		}],
+		primary_action_label: __("Create"),
+		primary_action() {
+			const chosen = [];
+			dialog.$wrapper.find("input.kefiya-missing:checked").each(function() {
+				const row = rows[Number(this.dataset.index)];
+				if (row && row.bank_account) chosen.push(row.bank_account);
+			});
+			if (!chosen.length) {
+				frappe.msgprint(__("Nothing selected."));
+				return;
+			}
+			dialog.hide();
+			frm.call({
+				method: "add_missing_accounts",
+				args: {bank_accounts: chosen},
+				freeze: true,
+			}).then((r) => {
+				const created = (r && r.message) || [];
+				frappe.msgprint(__("{0} logins created.", [created.length]));
+				frm.reload_doc();
+			});
+		}
+	});
+	if (!addable.length) {
+		dialog.get_primary_btn().prop("disabled", true);
+	}
 	dialog.show();
 }

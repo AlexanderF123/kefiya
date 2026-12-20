@@ -1193,3 +1193,17 @@ Fund account,Fondsdepot
 Building society,Bausparvertrag
 Insurance,Versicherung
 "The bank no longer accepts the SEPA format {0} for this kind of order. kefiya has noted that: when you send the order again, it is built in {1}. Nothing was sent again automatically.","Die Bank nimmt das SEPA-Format {0} für diese Auftragsart nicht mehr an. kefiya hat sich das gemerkt: Wenn Sie den Auftrag erneut senden, wird er in {1} erstellt. Es wurde nichts automatisch erneut gesendet."
+Create missing accounts,Fehlende Konten anlegen
+Will be created,Wird angelegt
+Already has a login,Hat schon einen Bankzugang
+No bank account found,Kein Bankkonto gefunden
+Several bank accounts fit,Mehrere Bankkonten passen
+Bank account has another IBAN,Bankkonto hat eine andere IBAN
+No IBAN known,Keine IBAN bekannt
+Bank account is disabled,Bankkonto ist deaktiviert
+Bank account has no ledger account,Bankkonto hat kein Sachkonto
+Bank account has no company,Bankkonto hat keine Firma
+"The bank's full account list is not known yet for this access. Press ""Load accounts"" first, then try again.","Die vollständige Kontenliste der Bank ist für diesen Zugang noch nicht bekannt. Bitte zuerst „Konten laden“ drücken und dann erneut versuchen."
+"Company, ledger account and name are taken from the bank account. The new logins only read balance and bookings.","Firma, Sachkonto und Name werden aus dem Bankkonto übernommen. Die neuen Bankzugänge lesen nur Saldo und Umsätze."
+Nothing selected.,Nichts ausgewählt.
+{0} logins created.,{0} Bankzugänge angelegt.

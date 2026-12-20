@@ -1334,6 +1334,11 @@ class FinTSController(TanSession):
                 self.kefiya_login.sepa_accounts = json.dumps(
                     [a._asdict() for a in self.fints_accounts]
                 )
+                # And the bank's full list (HIUPD): loans, guarantees and
+                # savings are not in the SEPA list above, and "Create
+                # missing accounts" needs to know them. See upd_accounts.
+                self.kefiya_login.upd_accounts = upd_accounts.to_store(
+                    self._listed_accounts())
 
                 # Reading the accounts is part of the first initialization. So after this was successful, the
                 # client state can be persisted for future use.
@@ -1761,11 +1766,15 @@ class FinTSController(TanSession):
             iban = self.kefiya_login.account_iban
 
         self._address_by_number(None)
+        listed = self._listed_accounts() if reading else []
+        if listed:
+            self._keep_listed_accounts(listed)
         account = self.get_fints_account_by_iban(iban)
         if account is not None:
             return account
 
-        listed = self._listed_accounts()
+        if not reading:
+            listed = self._listed_accounts()
         if reading:
             entry = upd_accounts.find(listed, iban)
             if entry is not None:
@@ -1821,6 +1830,23 @@ class FinTSController(TanSession):
                 getattr(self, "fints_connection", None))
         except Exception:
             return []
+
+    def _keep_listed_accounts(self, listed):
+        """Keep the bank's full list on the login, if it changed. Never raises.
+
+        So "Create missing accounts" knows the list after an ordinary fetch,
+        without a separate "Load accounts". Written only when it differs,
+        and without touching the login's modified stamp.
+        """
+        try:
+            stored = upd_accounts.to_store(listed)
+            if stored and stored != self.kefiya_login.get("upd_accounts"):
+                frappe.db.set_value(
+                    "Kefiya Login", self.kefiya_login.name, "upd_accounts",
+                    stored, update_modified=False)
+                self.kefiya_login.upd_accounts = stored
+        except Exception:
+            pass
 
     def _log_listed_accounts(self, listed, iban):
         """Write the bank's full account list to the Error Log, masked.

@@ -188,7 +188,10 @@ def get_fetch_groups(include_all: int | str = 0):
     entirely: they would only add failures. So are those their fetch rhythm
     says are not due -- unless ``include_all`` is set: "Alles abrufen" asks
     for every access, loans, guarantees and depots included, whatever their
-    rhythm or exclusion says (18.12.2026).
+    rhythm says (18.12.2026). Not past "Vom Abruf ausnehmen": on 20.12.2026
+    every excluded access turned out to be a closed account or a repaid loan
+    (the bank no longer lists any of them), and "Alles abrufen" reported
+    each one as a failure.
 
     :return: list of groups, each {"key", "logins": [name, ...]}; no
         credentials are exposed -- the key is a hash, not the login.
@@ -207,10 +210,11 @@ def get_fetch_groups(include_all: int | str = 0):
                 "bank_account"],
         limit_page_length=0,
     )
-    # A disabled Bank Account is an account that is closed: no run fetches
-    # it, not even "Alles abrufen" (include_all) -- that one reaches past
-    # "Vom Abruf ausnehmen", not past a closed account (18.12.2026, two
-    # loans paid off long ago).
+    # A disabled Bank Account is an account that is closed, and an excluded
+    # login is one somebody took out on purpose: no run fetches either, not
+    # even "Alles abrufen" (include_all), which reaches only past the fetch
+    # rhythm (18.12.2026, two loans paid off long ago; 20.12.2026, every
+    # excluded access a closed account or a repaid loan).
     closed = _disabled_bank_accounts()
 
     from frappe.utils import cint
@@ -222,7 +226,7 @@ def get_fetch_groups(include_all: int | str = 0):
             continue
         if row.get("bank_account") in closed:
             continue
-        if row.get("skip_fetch") and not everything:
+        if row.get("skip_fetch"):
             continue
         # Und was heute nicht an der Reihe ist. Die Volksbank verlangt je
         # Auftrag eine Freigabe in ihrer App, und vierzehn ihrer dreissig
@@ -873,13 +877,14 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
 
         from frappe.utils import cint
 
-        # "Vom Abruf ausnehmen" holds for every run but the one that asks for
-        # everything (include_all, "Alles abrufen").
+        # "Vom Abruf ausnehmen" holds for every collective run, "Alles
+        # abrufen" (include_all) included: that one reaches only past the
+        # fetch rhythm. See get_fetch_groups.
         bank_account_closed = frappe.db.get_value(
             "Bank Account", frappe.db.get_value(
                 "Kefiya Login", kefiya_login, "bank_account") or "",
             "disabled")
-        excluded = not cint(include_all) and frappe.db.get_value(
+        excluded = frappe.db.get_value(
             "Kefiya Login", kefiya_login, "skip_fetch")
         if bank_account_closed or excluded:
             return {

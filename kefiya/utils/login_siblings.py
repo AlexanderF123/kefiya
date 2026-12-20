@@ -32,6 +32,7 @@ COPIED = (
     "allowed_sync_days_in_past",
     "iban_list",
     "sepa_accounts",
+    "upd_accounts",
 )
 
 #: Die zwei davon, die verschluesselt liegen. Sie werden ueber

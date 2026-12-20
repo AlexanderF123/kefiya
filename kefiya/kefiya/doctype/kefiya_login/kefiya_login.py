@@ -12,6 +12,7 @@ from frappe.model.document import Document
 from frappe.utils.password import decrypt, encrypt
 
 from kefiya.utils import bank_logo, fints_state_fields, login_siblings
+from kefiya.utils import upd_accounts
 
 class KefiyaLogin(Document):
     def on_update(self):
@@ -220,8 +221,9 @@ class KefiyaLogin(Document):
         return login_siblings.unclaimed(self.iban_list, belegt)
 
     @frappe.whitelist(allow_guest=False)
-    def add_account(self, iban, bank_account, erpnext_account,
-                    login_name=None, account_kind=None):
+    def add_account(self, iban: str, bank_account: str, erpnext_account: str,
+                    login_name: str | None = None,
+                    account_kind: str | None = None):
         """Ein weiteres Konto desselben Zugangs abrufbar machen.
 
         Dieselbe Kennung, dieselbe PIN, ein anderes Konto: bisher wurde
@@ -247,7 +249,13 @@ class KefiyaLogin(Document):
         if login_siblings.normalise(konto.iban) != iban:
             frappe.throw(_("The bank account {0} has the IBAN {1}, not {2}.")
                          .format(bank_account, konto.iban or "-", iban))
+        return self._new_login(iban, konto, erpnext_account,
+                               login_name=login_name,
+                               account_kind=account_kind)
 
+    def _new_login(self, iban, konto, erpnext_account, login_name=None,
+                   account_kind=None):
+        """Der neue Login, mit den Zugangsdaten dieses Zugangs."""
         zugang = frappe.new_doc("Kefiya Login")
         for feld in login_siblings.COPIED:
             zugang.set(feld, self._carried_over(feld))
@@ -259,6 +267,87 @@ class KefiyaLogin(Document):
         zugang.erpnext_account = erpnext_account or konto.account
         zugang.insert()
         return zugang.name
+
+    def _listed_by_bank(self):
+        """Die vollstaendige Kontenliste der Bank fuer diesen Zugang.
+
+        Gespeichert hat sie "Konten laden" -- an diesem Login oder an einem
+        anderen desselben Zugangs; genommen wird die erste, die da ist.
+        """
+        own = upd_accounts.from_store(self.get("upd_accounts"))
+        if own:
+            return own
+        for name in self.sibling_logins():
+            stored = frappe.db.get_value("Kefiya Login", name, "upd_accounts")
+            listed = upd_accounts.from_store(stored)
+            if listed:
+                return listed
+        return []
+
+    def _missing_accounts_plan(self):
+        """Je Konto der Bank: was angelegt wuerde, oder warum nicht."""
+        listed = self._listed_by_bank()
+        if not listed:
+            return []
+        # frappe.get_list: what the user may read, nothing more.
+        bank_accounts = frappe.get_list(
+            "Bank Account",
+            fields=["name", "iban", "bank_account_no", "account",
+                    "company", "account_type", "disabled"],
+            limit_page_length=0)
+        logins = frappe.get_all(
+            "Kefiya Login", fields=["account_iban", "bank_account"],
+            limit_page_length=0)
+        return upd_accounts.plan(
+            listed, bank_accounts,
+            claimed_ibans=[row.account_iban for row in logins],
+            claimed_bank_accounts=[row.bank_account for row in logins
+                                   if row.bank_account])
+
+    @frappe.whitelist(allow_guest=False)
+    def missing_accounts(self):
+        """Was "Fehlende Konten anlegen" anlegen wuerde. Legt nichts an.
+
+        :return: {"listed": bool, "rows": [...]} -- listed is False, solange
+            fuer diesen Zugang noch keine Kontenliste geladen wurde
+        """
+        frappe.has_permission(ptype="read", doc=self, throw=True)
+        rows = self._missing_accounts_plan()
+        return {"listed": bool(self._listed_by_bank()), "rows": rows}
+
+    @frappe.whitelist(allow_guest=False, methods=["POST"])
+    def add_missing_accounts(self, bank_accounts: str | list | None = None):
+        """Fuer jedes Konto der Bank, zu dem es ein Bankkonto gibt, einen
+        Login anlegen.
+
+        Nur die Zeilen, die missing_accounts als "add" nennt -- ein
+        eindeutiges Bankkonto, nicht deaktiviert, mit Sachkonto und
+        bekannter IBAN. Firma, Sachkonto und Name kommen aus dem Bankkonto,
+        die Kontoart aus der Kontenliste der Bank. Die Logins lesen nur:
+        ein Auftrag geht weiter nur ueber ein Konto der SEPA-Liste.
+
+        :param bank_accounts: die Bankkonten der Zeilen, die angelegt werden
+            sollen; ohne Angabe alle
+        :return: Namen der angelegten Logins
+        """
+        frappe.has_permission(ptype="write", doc=self, throw=True)
+        frappe.has_permission("Kefiya Login", ptype="create", throw=True)
+        if isinstance(bank_accounts, str):
+            bank_accounts = frappe.parse_json(bank_accounts) \
+                if bank_accounts.strip() else None
+        wanted = set(bank_accounts) if bank_accounts else None
+
+        created = []
+        for row in self._missing_accounts_plan():
+            if row["status"] != "add":
+                continue
+            if wanted is not None and row["bank_account"] not in wanted:
+                continue
+            konto = frappe.get_doc("Bank Account", row["bank_account"])
+            created.append(self._new_login(
+                row["iban"], konto, row["erpnext_account"],
+                login_name=konto.name, account_kind=row["account_kind"]))
+        return created
 
     def _carried_over(self, fieldname):
         """Der Wert, den ein zweiter Login dieses Zugangs uebernimmt.

@@ -230,3 +230,169 @@ def fill_national(segment, account):
     # No IBAN means no BIC either: the national form stands alone.
     kti.bic = None
     return True
+
+
+# --------------------------------------------------------------------------
+# Kept on the login, and turned into logins
+# --------------------------------------------------------------------------
+
+#: What kefiya keeps of each listed account. No owner names, no limits: the
+#: account and what kind it is, enough to find its Bank Account again.
+STORED_KEYS = ("iban", "account_number", "subaccount", "bank_code",
+               "account_type", "kind")
+
+#: Kefiya Login "account_kind" for a FinTS account kind.
+LOGIN_KIND = {
+    "Giro account": "Current Account",
+    "Savings account": "Savings",
+    "Fixed deposit": "Savings",
+    "Securities account": "Securities Account",
+    "Fund account": "Securities Account",
+    "Loan": "Loan",
+    "Credit card": "Credit Card",
+}
+
+#: The same from a Bank Account's own type, for what HIUPD leaves open
+#: ("Other", "type 0").
+BANK_ACCOUNT_KIND = {
+    "Darlehen": "Loan",
+    "Aval": "Guarantee / Credit Line",
+    "Girokonto": "Current Account",
+}
+
+
+def to_store(accounts):
+    """The listed accounts as JSON text for the login, or None if empty."""
+    import json
+
+    rows = []
+    for account in accounts or []:
+        rows.append({key: account.get(key) for key in STORED_KEYS})
+    return json.dumps(rows) if rows else None
+
+
+def from_store(text):
+    """What to_store wrote, as a list of dicts. Unreadable is empty."""
+    import json
+
+    if not text:
+        return []
+    try:
+        rows = json.loads(text)
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(rows, list):
+        return []
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _bank_account_for(entry, bank_accounts):
+    """The Bank Accounts an entry of the list names: by IBAN, else by number.
+
+    By number means the Bank Account's account number, or the number inside
+    its German IBAN -- with the bank code checked where both name one.
+    """
+    iban = clean_iban(entry.get("iban"))
+    if iban:
+        by_iban = [ba for ba in bank_accounts
+                   if clean_iban(ba.get("iban")) == iban]
+        if by_iban:
+            return by_iban
+    number = plain_number(entry.get("account_number"))
+    if not number:
+        return []
+    bank_code = str(entry.get("bank_code") or "")
+    hits = []
+    for ba in bank_accounts:
+        own_iban = clean_iban(ba.get("iban"))
+        if own_iban and national_number_of(own_iban) == number:
+            if bank_code and bank_code_of_iban(own_iban) \
+                    and bank_code_of_iban(own_iban) != bank_code:
+                continue
+            hits.append(ba)
+        elif plain_number(ba.get("bank_account_no")) == number:
+            hits.append(ba)
+    return hits
+
+
+def login_kind(entry, bank_account):
+    """The account kind a new login gets."""
+    kind = LOGIN_KIND.get(entry.get("kind") or "")
+    if kind:
+        return kind
+    return BANK_ACCOUNT_KIND.get(
+        (bank_account or {}).get("account_type") or "", "Current Account")
+
+
+def plan(listed, bank_accounts, claimed_ibans=(), claimed_bank_accounts=()):
+    """What a login for each listed account would be -- or why there is none.
+
+    Nothing is created here. A row is "add" only when exactly one Bank
+    Account fits, it is not disabled, it has a ledger account, and an IBAN
+    is known for it: the bank's, or the Bank Account's own where its number
+    is the one the bank lists. Every other row says why not.
+
+    :param listed: from_store() of the login
+    :param bank_accounts: dicts with name, iban, bank_account_no, account,
+        company, account_type, disabled
+    :param claimed_ibans: account IBANs that already have a login
+    :param claimed_bank_accounts: Bank Accounts that already have a login
+    :return: list of {"number", "kind", "status", "iban", "bank_account",
+        "erpnext_account", "account_kind"}
+    """
+    claimed_ibans = {clean_iban(i) for i in claimed_ibans or () if i}
+    claimed_bank_accounts = set(claimed_bank_accounts or ())
+    rows = []
+    for entry in listed or []:
+        row = {
+            "number": mask_number(entry.get("account_number")),
+            "kind": entry.get("kind") or "",
+            "status": "add",
+            "iban": None,
+            "bank_account": None,
+            "erpnext_account": None,
+            "account_kind": None,
+        }
+        rows.append(row)
+        bank_iban = clean_iban(entry.get("iban"))
+        if bank_iban and bank_iban in claimed_ibans:
+            row["status"] = "has_login"
+            continue
+        hits = _bank_account_for(entry, bank_accounts or [])
+        if not hits:
+            row["status"] = "no_bank_account"
+            continue
+        if len(hits) > 1:
+            row["status"] = "ambiguous"
+            continue
+        ba = hits[0]
+        row["bank_account"] = ba.get("name")
+        if ba.get("name") in claimed_bank_accounts:
+            row["status"] = "has_login"
+            continue
+        own_iban = clean_iban(ba.get("iban"))
+        iban = bank_iban or (
+            own_iban if national_number_of(own_iban)
+            == plain_number(entry.get("account_number")) else "")
+        if bank_iban and own_iban and own_iban != bank_iban:
+            row["status"] = "iban_differs"
+            continue
+        if not iban:
+            row["status"] = "no_iban"
+            continue
+        if iban in claimed_ibans:
+            row["status"] = "has_login"
+            continue
+        row["iban"] = iban
+        if ba.get("disabled"):
+            row["status"] = "disabled"
+            continue
+        if not ba.get("account"):
+            row["status"] = "no_ledger_account"
+            continue
+        if not ba.get("company"):
+            row["status"] = "no_company"
+            continue
+        row["erpnext_account"] = ba.get("account")
+        row["account_kind"] = login_kind(entry, ba)
+    return rows

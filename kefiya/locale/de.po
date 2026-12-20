@@ -796,3 +796,9 @@ msgstr "An die Bank geben am"
 
 msgid "Only for a dated order the bank holds: the day it is handed to the bank. Until then it waits here. The bank's transfer limit counts it on this day, and executes it on the execution date -- how a large amount is paid within the limit and still arrives on one day. Empty: handed over as soon as it is sent."
 msgstr "Nur für eine Terminüberweisung, die die Bank hält: der Tag, an dem sie an die Bank geht. Bis dahin wartet sie hier. Das Überweisungslimit der Bank zählt sie an diesem Tag, ausgeführt wird sie am Ausführungstag — so wird ein großer Betrag innerhalb des Limits gezahlt und kommt trotzdem an einem Tag an. Leer: geht an die Bank, sobald sie gesendet wird."
+
+msgid "Accounts Listed by the Bank"
+msgstr "Von der Bank genannte Konten"
+
+msgid "Every account the bank lists for this access (HIUPD): account number, IBAN where there is one, bank code and kind. Saved when the accounts are loaded."
+msgstr "Alle Konten, die die Bank für diesen Zugang nennt (HIUPD): Kontonummer, IBAN wo vorhanden, Bankleitzahl und Kontoart. Gespeichert beim Laden der Konten."
