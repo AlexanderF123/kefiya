@@ -137,7 +137,8 @@ class TestDerAuftragTraegtIhn(unittest.TestCase):
             quelle = handle.read()
         koerper = quelle[quelle.index("    def submit_sepa_transfer("):]
         koerper = koerper[:koerper.index("    def _pain_descriptor(")]
-        self.assertIn('kwargs["pain_descriptor"] = self._pain_descriptor(instant_payment)',
+        self.assertIn('kwargs["pain_descriptor"] = self._pain_descriptor(\n'
+                      '                instant_payment, scheduled=scheduled)',
                       koerper)
         self.assertLess(koerper.index('kwargs["pain_descriptor"]'),
                         koerper.index("self.fints_connection.sepa_transfer("))
@@ -146,4 +147,4 @@ class TestDerAuftragTraegtIhn(unittest.TestCase):
         self.assertIn('find_segment_first("HIIPZS")', wahl)
         self.assertIn('find_segment_first("HISPAS")', wahl)
         self.assertIn("sepa_descriptor.choose(\n            supported, schema=self.sepa_schema", wahl)
-        self.assertIn("sepa_descriptor.schema_for(supported)", wahl)
+        self.assertIn("sepa_descriptor.schema_for(supported, refused)", wahl)

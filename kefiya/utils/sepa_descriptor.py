@@ -43,7 +43,47 @@ PAIN_001_09 = "pain.001.001.09"
 URN_PAIN_001_09 = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.09"
 
 
-def schema_for(supported):
+#: Auftragsarten, fuer die eine Bank ein Schema getrennt fuehren kann. Die
+#: comdirect nahm pain.001.001.03 fuer die normale Ueberweisung noch an
+#: (15.--18.12.2026), fuer die Echtzeitueberweisung (30.10.2026) und die
+#: terminierte (20.12.2026) nicht mehr.
+KIND_TRANSFER = "transfer"
+KIND_SCHEDULED = "scheduled"
+KIND_INSTANT = "instant"
+
+
+def order_kind(instant_payment=False, scheduled=False):
+    """Die Auftragsart, unter der eine Ablehnung des Schemas gemerkt wird."""
+    if instant_payment:
+        return KIND_INSTANT
+    if scheduled:
+        return KIND_SCHEDULED
+    return KIND_TRANSFER
+
+
+def format_refused(verdict):
+    """Hat die Bank das SEPA-Schema selbst abgelehnt?
+
+    Woertlich, wie die comdirect es sagt (20.12.2026)::
+
+        9210 Sepa-Format nicht mehr gültig. Bitte Software-Anbieter
+             kontaktieren.
+
+    Nur 9210 zusammen mit "Sepa-Format" und "nicht mehr": ein 9210 sagt
+    sonst nur "Auftrag ungueltig", aus welchem Grund auch immer, und daraus
+    folgt kein anderes Schema.
+    """
+    for line in (verdict or {}).get("lines", []) or []:
+        if str(line.get("code") or "") != "9210":
+            continue
+        text = " ".join(str(line.get(k) or "") for k in ("text", "detail"))
+        text = text.lower()
+        if "sepa-format" in text and "nicht mehr" in text:
+            return True
+    return False
+
+
+def schema_for(supported, refused=()):
     """Nach welchem Schema der Auftrag gebaut wird.
 
     pain.001.001.03, solange die Bank es fuehrt -- daran haengen Volksbank
@@ -59,9 +99,22 @@ def schema_for(supported):
     was die Bank will, und es bleibt beim bisherigen Schema -- die Bank sagt
     es dann selbst.
 
+    Hat die Bank ein Schema fuer diese Auftragsart schon einmal mit "Sepa-
+    Format nicht mehr gueltig" abgelehnt (``refused``), gilt ihr Wort vor
+    ihrer Liste: die Liste der comdirect nennt nur pain.001.003.03, das es
+    seit Jahren nicht mehr gibt. Dann das andere Schema -- es sei denn, auch
+    das wurde abgelehnt; dann bleibt es bei der Liste.
+
     :param supported: was die Bank in HISPAS (oder HIIPZS) nennt
+    :param refused: die Schemata, die die Bank fuer diese Auftragsart
+        abgelehnt hat
     :return: PAIN_001_03 oder PAIN_001_09
     """
+    refused = set(refused or ())
+    if PAIN_001_03 in refused and PAIN_001_09 not in refused:
+        return PAIN_001_09
+    if PAIN_001_09 in refused and PAIN_001_03 not in refused:
+        return PAIN_001_03
     names = [str(s) for s in (supported or ()) if s]
     if not names or any(PAIN_001_03 in name for name in names):
         return PAIN_001_03

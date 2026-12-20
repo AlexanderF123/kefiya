@@ -635,20 +635,36 @@ class FinTSController(TanSession):
         verdict = fints_response.verdict_of(response)
         if not fints_response.refused(verdict):
             return verdict
+        # "9210 Sepa-Format nicht mehr gueltig": the bank says which schema
+        # it no longer takes, and its own list may not (comdirect,
+        # 20.12.2026). Kept, so the user's next send is built in the other.
+        following = None
+        if sepa_descriptor.format_refused(verdict):
+            following = self._remember_refused_schema()
         frappe.log_error(
             title="Kefiya: the bank refused the order",
             message="login={0}\n{1}\n\nSEPA schema sent: {2}\nSEPA formats"
-                    " the bank lists: {3}".format(
+                    " the bank lists: {3}\nNext order of this kind:"
+                    " {4}".format(
                         self.kefiya_login.name,
                         fints_response.as_text(verdict),
                         getattr(self, "sepa_schema", None) or "(not chosen)",
                         ", ".join(getattr(self, "sepa_formats_listed", None)
-                                  or []) or "(none read)"),
+                                  or []) or "(none read)",
+                        following or "(unchanged)"),
         )
-        frappe.throw(
-            _("The bank refused this order. It was NOT sent.\n\n{0}").format(
+        message = _(
+            "The bank refused this order. It was NOT sent.\n\n{0}").format(
                 fints_response.as_text(verdict))
-            + _advice_block(verdict),
+        if following:
+            message += "\n\n" + _(
+                "The bank no longer accepts the SEPA format {0} for this kind"
+                " of order. kefiya has noted that: when you send the order"
+                " again, it is built in {1}. Nothing was sent again"
+                " automatically."
+            ).format(getattr(self, "sepa_schema", ""), following)
+        frappe.throw(
+            message + _advice_block(verdict),
             title=_("Refused by the bank"),
         )
 
@@ -2782,7 +2798,8 @@ class FinTSController(TanSession):
             # so every order there carried a name the bank does not keep --
             # and the payee check broke off with "9000 interne Probleme" on
             # its second follow-up, six times. See sepa_descriptor.
-            kwargs["pain_descriptor"] = self._pain_descriptor(instant_payment)
+            kwargs["pain_descriptor"] = self._pain_descriptor(
+                instant_payment, scheduled=scheduled)
             # The message was built as pain.001.001.03 before the bank's
             # parameters were known. Where the bank no longer lists that
             # schema it is built again, now, in the one it does -- before
@@ -2927,8 +2944,8 @@ class FinTSController(TanSession):
                     getattr(response, "data", None) or {}).get("task_id")
             return result
 
-    def _pain_descriptor(self, instant_payment=False):
-        """The name of pain.001.001.03 in this bank's own list.
+    def _pain_descriptor(self, instant_payment=False, scheduled=False):
+        """The name of the chosen pain.001 schema in this bank's own list.
 
         HIIPZS for an instant transfer, HISPAS otherwise; the bank names the
         formats each order type takes. Never raises -- a bank parameter set
@@ -2950,15 +2967,80 @@ class FinTSController(TanSession):
         # Kept for the refusal log: "9210 Sepa-Format nicht mehr gueltig"
         # is only readable next to the list the bank gave.
         self.sepa_formats_listed = list(supported)
-        self.sepa_schema = sepa_descriptor.schema_for(supported)
+        # What this bank already turned down for this kind of order outranks
+        # its list. See sepa_descriptor.schema_for and
+        # _remember_refused_schema.
+        self.sepa_kind = sepa_descriptor.order_kind(instant_payment, scheduled)
+        refused = self._refused_schemas(self.sepa_kind)
+        self.sepa_schema = sepa_descriptor.schema_for(supported, refused)
         chosen = sepa_descriptor.choose(
             supported, schema=self.sepa_schema,
             default=sepa_descriptor.default_for(self.sepa_schema))
         frappe.logger("kefiya").info(
-            "Kefiya SEPA descriptor: login=%s instant=%s schema=%s chosen=%s"
-            " bank_lists=%s", self.kefiya_login.name, instant_payment,
-            self.sepa_schema, chosen, supported)
+            "Kefiya SEPA descriptor: login=%s kind=%s schema=%s chosen=%s"
+            " bank_lists=%s refused=%s", self.kefiya_login.name,
+            self.sepa_kind, self.sepa_schema, chosen, supported,
+            sorted(refused))
         return chosen
+
+    def _refusal_key(self, kind):
+        """Where a bank's refusal of a schema is kept: per bank code and kind.
+
+        Per bank, not per login: "Sepa-Format nicht mehr gueltig" is what the
+        bank accepts, and every access at that bank meets the same answer.
+        """
+        return "kefiya_sepa_refused:{0}:{1}".format(
+            str(self.kefiya_login.get("blz") or "").strip(), kind)
+
+    def _refused_schemas(self, kind):
+        """The schemas this bank refused for this kind of order.
+
+        Never raises: an unreadable store means nothing refused.
+        """
+        try:
+            raw = frappe.db.get_global(self._refusal_key(kind)) or ""
+        except Exception:
+            return set()
+        return {part.strip() for part in str(raw).split(",") if part.strip()}
+
+    def _remember_refused_schema(self):
+        """Keep that the bank refused the schema just sent. Never raises.
+
+        Written at once -- and again after the rollback, because the refusal
+        that follows is a frappe.throw, which rolls the request back and this
+        with it. The second write commits on its own, after the rollback, so
+        nothing else of the request goes with it.
+
+        Nothing is sent again here. The next send is the user's.
+
+        :return: the schema the next order of this kind will be built in, or
+            None when nothing was kept
+        """
+        schema = getattr(self, "sepa_schema", None)
+        kind = getattr(self, "sepa_kind", None)
+        if not schema or not kind:
+            return None
+        try:
+            refused = self._refused_schemas(kind) | {schema}
+            key = self._refusal_key(kind)
+            value = ",".join(sorted(refused))
+            frappe.db.set_global(key, value)
+        except Exception:
+            return None
+
+        def write_again():
+            try:
+                frappe.db.set_global(key, value)
+                frappe.db.commit()
+            except Exception:
+                pass
+
+        try:
+            frappe.db.after_rollback.add(write_again)
+        except Exception:
+            pass
+        following = sepa_descriptor.schema_for([], refused)
+        return None if following == schema else following
 
     def _in_the_banks_schema(self, pain_xml, rebuild_pain):
         """The message in the schema _pain_descriptor chose. Never guesses.
