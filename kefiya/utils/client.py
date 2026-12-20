@@ -847,7 +847,7 @@ def _short_reason(exc, limit=180):
     return text
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def fetch_all(kefiya_login: str, user_scope: str | None = None,
               fetch_scope: str | None = None, include_all: int | str = 0):
     """Fetch everything the bank offers for one login in a single action.
@@ -946,7 +946,7 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
         # nine accesses of two banks failed with "1205 Lock wait timeout" in
         # one "Alles abrufen", each on Kefiya Import's naming series. A
         # failure below removes the draft again (_discard_draft_import).
-        frappe.db.commit()
+        frappe.db.commit()  # nosemgrep -- frees the naming series, see above
         try:
             new_txns = import_fints_transactions(
                 kefiya_import.name, kefiya_login, scope)
@@ -1025,7 +1025,7 @@ def _discard_draft_import(name, rollback=True):
         if frappe.db.get_value("Kefiya Import", name, "docstatus") == 0:
             frappe.delete_doc("Kefiya Import", name, ignore_permissions=True,
                               delete_permanently=True)
-            frappe.db.commit()
+            frappe.db.commit()  # nosemgrep -- the draft was committed too
     except Exception:
         pass
 
