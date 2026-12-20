@@ -16,6 +16,7 @@ from kefiya.utils import account_classification, account_kind
 from kefiya.utils import fetch_rhythm
 from kefiya.utils import release_outcome
 from kefiya.utils import release_pacing
+from kefiya.utils.fints_errors import BookingsNotOffered
 from erpnext.accounts.doctype.payment_entry.payment_entry import get_payment_entry
 
 
@@ -754,6 +755,10 @@ def _optional_fetch(summary, key, label, fn):
                 exc, FinTSUnsupportedOperation):
             summary.setdefault("unsupported", []).append(label)
             return None
+        if isinstance(exc, BookingsNotOffered):
+            summary.setdefault("unsupported", []).append(label)
+            summary.setdefault("unsupported_details", {})[label] = str(exc)
+            return None
         if _is_refused_by_the_bank(exc):
             summary.setdefault("unsupported", []).append(label)
             # The bank's own words where it gave them, for the fetch log.
@@ -842,7 +847,7 @@ def _short_reason(exc, limit=180):
     return text
 
 
-@frappe.whitelist()
+@frappe.whitelist(methods=["POST"])
 def fetch_all(kefiya_login: str, user_scope: str | None = None,
               fetch_scope: str | None = None, include_all: int | str = 0):
     """Fetch everything the bank offers for one login in a single action.
@@ -934,6 +939,14 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
             "to_date": now_datetime().date(),
         })
         kefiya_import.save()
+        # The name came from the naming series, and drawing it locks the
+        # series row until the transaction ends -- which, without this, is
+        # after the whole bank dialog. The parallel group of every other bank
+        # then waited on that row and gave up after 50 seconds: on 20.12.2026
+        # nine accesses of two banks failed with "1205 Lock wait timeout" in
+        # one "Alles abrufen", each on Kefiya Import's naming series. A
+        # failure below removes the draft again (_discard_draft_import).
+        frappe.db.commit()  # nosemgrep -- frees the naming series, see above
         try:
             new_txns = import_fints_transactions(
                 kefiya_import.name, kefiya_login, scope)
@@ -966,6 +979,19 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
                 summary["tan_required"] = True
                 summary["message"] = str(e)
                 return summary
+            if isinstance(e, BookingsNotOffered):
+                # The bank keeps only a balance for this account. Not a
+                # failure: no bookings, and the balance and the rest follow.
+                # Nothing was asked of the bank, so nothing is rolled back.
+                _discard_draft_import(kefiya_import.name, rollback=False)
+                summary["transactions"] = {"status": "not_offered",
+                                           "message": str(e)}
+                summary.setdefault("unsupported", []).append("transactions")
+                return fetch_extras(
+                    kefiya_login, kefiya_import, summary, user_scope=scope,
+                    only_balance=_fetch_scope(fetch_scope)
+                    == FETCH_TRANSACTIONS)
+            _discard_draft_import(kefiya_import.name)
             raise
         # import_fints_transactions answers with a DICT --
         # {"transactions": [...], "payments": [...]} -- so len() of it counted
@@ -981,6 +1007,27 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
         return fetch_extras(
             kefiya_login, kefiya_import, summary, user_scope=scope,
             only_balance=_fetch_scope(fetch_scope) == FETCH_TRANSACTIONS)
+
+
+def _discard_draft_import(name, rollback=True):
+    """Remove the draft import of a fetch that failed. Never raises.
+
+    The draft is committed as soon as it is created (see fetch_all), so the
+    rollback a failed fetch ends in no longer takes it away. Rolled back
+    first, exactly as the callers do, so nothing half-written of the failed
+    fetch is committed with the removal -- except where nothing failed
+    (``rollback=False``: the bank keeps no bookings for the account). A
+    submitted import holds bookings and is never touched.
+    """
+    try:
+        if rollback:
+            frappe.db.rollback()
+        if frappe.db.get_value("Kefiya Import", name, "docstatus") == 0:
+            frappe.delete_doc("Kefiya Import", name, ignore_permissions=True,
+                              delete_permanently=True)
+            frappe.db.commit()  # nosemgrep -- the draft was committed too
+    except Exception:
+        pass
 
 
 def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,

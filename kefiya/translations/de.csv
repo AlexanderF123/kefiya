@@ -1207,3 +1207,4 @@ Bank account has no company,Bankkonto hat keine Firma
 "Company, ledger account and name are taken from the bank account. The new logins only read balance and bookings.","Firma, Sachkonto und Name werden aus dem Bankkonto übernommen. Die neuen Bankzugänge lesen nur Saldo und Umsätze."
 Nothing selected.,Nichts ausgewählt.
 {0} logins created.,{0} Bankzugänge angelegt.
+"The bank shows only the balance for this account, no bookings.","Die Bank führt für dieses Konto nur den Saldo, keine Umsätze."

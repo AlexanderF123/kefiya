@@ -156,6 +156,22 @@ def readable(account):
     return any(code in allowed for code in READ_SEGMENTS)
 
 
+#: What a read of bookings needs the bank to allow.
+BOOKING_SEGMENTS = ("HKKAZ", "HKCAZ")
+
+
+def balance_only(account):
+    """Whether the bank lets this account show its balance and no bookings.
+
+    Only when it lists its allowed reads at all, names HKSAL and neither of
+    the booking reads. An empty list is unknown, and unknown is asked.
+    """
+    allowed = (account or {}).get("allowed") or set()
+    if not allowed or "HKSAL" not in allowed:
+        return False
+    return not any(code in allowed for code in BOOKING_SEGMENTS)
+
+
 def mask_number(value):
     """The last four digits of an account number, nothing more."""
     value = plain_number(value)

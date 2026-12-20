@@ -63,7 +63,14 @@ frappe.provide("kefiya");
                 "err");
             return lines;
         }
-        add(__("Transactions", null, "Kefiya Fetch Log"), __("{0} new", [t.new_count || 0]));
+        if (t.status === "not_offered") {
+            // The bank keeps only a balance for this account (loans,
+            // guarantees). Not an error: the rest of the fetch went on.
+            add(__("Transactions", null, "Kefiya Fetch Log"),
+                t.message || __("not offered by the bank"), "none");
+        } else {
+            add(__("Transactions", null, "Kefiya Fetch Log"), __("{0} new", [t.new_count || 0]));
+        }
 
         if (x.account_kind) {
             // The kind is a stable English key in the database -- a Select
