@@ -150,8 +150,13 @@ class TestDerZugangWirdAufDemServerKopiert(unittest.TestCase):
                       self.anlegen)
 
     def test_uebernommen_wird_genau_die_liste(self):
-        self.assertIn("for feld in login_siblings.COPIED:", self.anlegen)
-        self.assertIn("self._carried_over(feld)", self.anlegen)
+        # Kopiert wird in _new_login, das add_account und "Fehlende Konten
+        # anlegen" teilen.
+        self.assertIn("return self._new_login(", self.anlegen)
+        neu = self.quelle.split("    def _new_login(")[1] \
+                         .split("\n    def ")[0]
+        self.assertIn("for feld in login_siblings.COPIED:", neu)
+        self.assertIn("self._carried_over(feld)", neu)
 
     def test_geschrieben_wird_nur_mit_schreibrecht(self):
         self.assertIn('frappe.has_permission(ptype="write", doc=self,'

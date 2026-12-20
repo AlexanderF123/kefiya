@@ -45,6 +45,7 @@
   "iban_list",
   "fints_system_id",
   "sepa_accounts",
+  "upd_accounts",
   "stored_client_state",
   "stored_dialog_state",
   "stored_tan_state",
@@ -178,6 +179,14 @@
    "fieldname": "sepa_accounts",
    "fieldtype": "Long Text",
    "label": "SEPA Accounts",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "description": "Every account the bank lists for this access (HIUPD): account number, IBAN where there is one, bank code and kind. Saved when the accounts are loaded.",
+   "fieldname": "upd_accounts",
+   "fieldtype": "Long Text",
+   "label": "Accounts Listed by the Bank",
    "no_copy": 1,
    "read_only": 1
   },
@@ -350,7 +359,7 @@
  "icon": "fa fa-university",
  "image_field": "bank_logo",
  "links": [],
- "modified": "2026-12-03 12:00:00.000000",
+ "modified": "2026-12-20 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Login",

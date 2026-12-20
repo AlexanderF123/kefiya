@@ -213,3 +213,130 @@ class TestControllerWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPlan(unittest.TestCase):
+    """Which listed accounts get a login -- and why the others do not."""
+
+    def _ba(self, name, iban=None, number=None, account="1000 - Ledger",
+            company="Example Company", account_type="Darlehen", disabled=0):
+        return {"name": name, "iban": iban, "bank_account_no": number,
+                "account": account, "company": company,
+                "account_type": account_type, "disabled": disabled}
+
+    def _listed(self, *segments):
+        return upd_accounts.from_store(upd_accounts.to_store(
+            upd_accounts.listed_accounts(_connection(*segments))))
+
+    def test_stored_and_read_back(self):
+        listed = self._listed(_hiupd(LOAN_NUMBER, account_type=40))
+        self.assertEqual(listed[0]["account_number"], LOAN_NUMBER)
+        self.assertEqual(listed[0]["kind"], "Loan")
+        self.assertNotIn("allowed", listed[0])
+        self.assertEqual(upd_accounts.from_store("not json"), [])
+        self.assertIsNone(upd_accounts.to_store([]))
+
+    def test_found_by_iban_becomes_a_loan_login(self):
+        listed = self._listed(_hiupd("0532013000", iban=GIRO_IBAN,
+                                     account_type=40))
+        rows = upd_accounts.plan(listed, [self._ba("BA-1", iban=GIRO_IBAN)])
+        self.assertEqual(rows[0]["status"], "add")
+        self.assertEqual(rows[0]["iban"], GIRO_IBAN)
+        self.assertEqual(rows[0]["bank_account"], "BA-1")
+        self.assertEqual(rows[0]["account_kind"], "Loan")
+        self.assertEqual(rows[0]["erpnext_account"], "1000 - Ledger")
+
+    def test_found_by_number_takes_the_iban_of_the_bank_account(self):
+        listed = self._listed(_hiupd("0532013000", account_type=0))
+        rows = upd_accounts.plan(listed, [
+            self._ba("BA-1", iban=GIRO_IBAN, account_type="Aval")])
+        self.assertEqual(rows[0]["status"], "add")
+        self.assertEqual(rows[0]["iban"], GIRO_IBAN)
+        self.assertEqual(rows[0]["account_kind"], "Guarantee / Credit Line")
+
+    def test_found_by_account_number_alone_needs_an_iban(self):
+        listed = self._listed(_hiupd(LOAN_NUMBER, account_type=40))
+        rows = upd_accounts.plan(listed, [
+            self._ba("BA-2", number="00" + LOAN_NUMBER)])
+        self.assertEqual(rows[0]["status"], "no_iban")
+        self.assertEqual(rows[0]["bank_account"], "BA-2")
+
+    def test_the_bank_iban_wins_when_the_bank_account_has_none(self):
+        listed = self._listed(_hiupd(LOAN_NUMBER, iban=LOAN_IBAN))
+        rows = upd_accounts.plan(listed, [self._ba("BA-2",
+                                                   number=LOAN_NUMBER)])
+        self.assertEqual(rows[0]["status"], "add")
+        self.assertEqual(rows[0]["iban"], LOAN_IBAN)
+
+    def test_reasons_for_no_login(self):
+        listed = self._listed(_hiupd("0532013000", iban=GIRO_IBAN))
+        cases = [
+            ([], "no_bank_account"),
+            ([self._ba("A", iban=GIRO_IBAN), self._ba("B", iban=GIRO_IBAN)],
+             "ambiguous"),
+            ([self._ba("A", iban=GIRO_IBAN, disabled=1)], "disabled"),
+            ([self._ba("A", iban=GIRO_IBAN, account=None)],
+             "no_ledger_account"),
+            ([self._ba("A", iban=GIRO_IBAN, company=None)], "no_company"),
+        ]
+        for bank_accounts, status in cases:
+            rows = upd_accounts.plan(listed, bank_accounts)
+            self.assertEqual(rows[0]["status"], status, status)
+
+    def test_an_account_with_a_login_is_left_alone(self):
+        listed = self._listed(_hiupd("0532013000", iban=GIRO_IBAN))
+        bank_accounts = [self._ba("A", iban=GIRO_IBAN)]
+        self.assertEqual(upd_accounts.plan(
+            listed, bank_accounts, claimed_ibans=[GIRO_IBAN])[0]["status"],
+            "has_login")
+        self.assertEqual(upd_accounts.plan(
+            listed, bank_accounts, claimed_bank_accounts=["A"])[0]["status"],
+            "has_login")
+
+    def test_another_bank_code_is_no_match(self):
+        listed = self._listed(_hiupd("0532013000", bank_code="99999999"))
+        rows = upd_accounts.plan(listed, [self._ba("A", iban=GIRO_IBAN)])
+        self.assertEqual(rows[0]["status"], "no_bank_account")
+
+
+class TestTheLoginForm(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        base = os.path.join(UTILS, "..", "kefiya", "doctype", "kefiya_login")
+        with open(os.path.join(base, "kefiya_login.py"),
+                  encoding="utf-8") as handle:
+            cls.py = handle.read()
+        with open(os.path.join(base, "kefiya_login.js"),
+                  encoding="utf-8") as handle:
+            cls.js = handle.read()
+
+    def test_creating_needs_post_and_write_rights(self):
+        body = self.py.split("    def add_missing_accounts(")[1].split(
+            "\n    def ")[0]
+        self.assertIn('frappe.has_permission(ptype="write", doc=self,'
+                      ' throw=True)', body)
+        self.assertIn('frappe.has_permission("Kefiya Login",'
+                      ' ptype="create", throw=True)', body)
+        self.assertIn('if row["status"] != "add":', body)
+        before = self.py.split("    def add_missing_accounts(")[0]
+        self.assertTrue(before.rstrip().endswith(
+            '@frappe.whitelist(allow_guest=False, methods=["POST"])'))
+
+    def test_the_preview_creates_nothing(self):
+        body = self.py.split("    def missing_accounts(")[1].split(
+            "\n    def ")[0]
+        self.assertNotIn("_new_login(", body)
+        self.assertNotIn("insert(", body)
+
+    def test_the_dialog_asks_first(self):
+        # The button only reads; creating happens in the dialog's own
+        # primary action, for the rows left ticked.
+        button = self.js.split('__("Create missing accounts"), function()')[1]
+        button = button.split("});\n\t\t\t});")[0]
+        self.assertIn('frm.call("missing_accounts")', button)
+        self.assertNotIn("add_missing_accounts", button)
+        dialog = self.js.split("function kefiya_missing_accounts_dialog(")[1]
+        self.assertLess(dialog.index("primary_action()"),
+                        dialog.index('method: "add_missing_accounts"'))
+        self.assertIn("input.kefiya-missing:checked", dialog)
