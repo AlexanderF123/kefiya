@@ -653,18 +653,22 @@ class FinTSController(TanSession):
                                   or []) or "(none read)",
                         following or "(unchanged)"),
         )
-        message = _(
-            "The bank refused this order. It was NOT sent.\n\n{0}").format(
-                fints_response.as_text(verdict))
+        noted = ""
         if following:
-            message += "\n\n" + _(
+            noted = "\n\n" + _(
                 "The bank no longer accepts the SEPA format {0} for this kind"
                 " of order. kefiya has noted that: when you send the order"
                 " again, it is built in {1}. Nothing was sent again"
                 " automatically."
             ).format(getattr(self, "sepa_schema", ""), following)
+        # Joined by format, not "+", and the line breaks outside _(): the
+        # translation rule refuses both, and each text stays a sentence of
+        # its own.
         frappe.throw(
-            message + _advice_block(verdict),
+            "{0}\n\n{1}{2}{3}".format(
+                _("The bank refused this order. It was NOT sent."),
+                fints_response.as_text(verdict),
+                noted, _advice_block(verdict)),
             title=_("Refused by the bank"),
         )
 
