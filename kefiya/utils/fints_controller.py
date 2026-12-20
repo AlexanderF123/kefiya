@@ -1337,9 +1337,8 @@ class FinTSController(TanSession):
                 # And the bank's full list (HIUPD): loans, guarantees and
                 # savings are not in the SEPA list above, and "Create
                 # missing accounts" needs to know them. See upd_accounts.
-                self.kefiya_login.set(
-                    "upd_accounts",
-                    upd_accounts.to_store(self._listed_accounts()))
+                self.kefiya_login.upd_accounts = upd_accounts.to_store(
+                    self._listed_accounts())
 
                 # Reading the accounts is part of the first initialization. So after this was successful, the
                 # client state can be persisted for future use.
@@ -1845,7 +1844,7 @@ class FinTSController(TanSession):
                 frappe.db.set_value(
                     "Kefiya Login", self.kefiya_login.name, "upd_accounts",
                     stored, update_modified=False)
-                self.kefiya_login.set("upd_accounts", stored)
+                self.kefiya_login.upd_accounts = stored
         except Exception:
             pass
 
