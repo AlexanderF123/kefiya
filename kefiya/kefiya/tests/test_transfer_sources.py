@@ -37,9 +37,13 @@ class TestWhatMaySendMoney(unittest.TestCase):
         self.assertNotIn(account_kind.CREDIT_CARD,
                          account_kind.TRANSFER_SOURCE_KINDS)
 
-    def test_a_giro_and_a_savings_account_can(self):
-        self.assertIn(account_kind.GIRO, account_kind.TRANSFER_SOURCE_KINDS)
-        self.assertIn(account_kind.SAVINGS, account_kind.TRANSFER_SOURCE_KINDS)
+    def test_only_a_current_account_can(self):
+        """21.12.2026: "nur Girokonten" -- a savings account pays its
+        reference account at most."""
+        self.assertEqual(account_kind.TRANSFER_SOURCE_KINDS,
+                         (account_kind.GIRO,))
+        self.assertNotIn(account_kind.SAVINGS,
+                         account_kind.TRANSFER_SOURCE_KINDS)
 
     def test_every_sending_kind_is_a_real_kind(self):
         for kind in account_kind.TRANSFER_SOURCE_KINDS:

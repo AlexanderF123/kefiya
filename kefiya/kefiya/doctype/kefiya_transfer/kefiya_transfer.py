@@ -79,7 +79,7 @@ class KefiyaTransfer(Document):
                 and not account_kind.can_send_transfers(self.kefiya_login):
             frappe.throw(_(
                 "{0} is a {1} account. A transfer can only be sent from a"
-                " current or savings account."
+                " current account."
             ).format(self.kefiya_login,
                      _(account_kind.kind_of(self.kefiya_login))))
 

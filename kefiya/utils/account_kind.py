@@ -74,7 +74,11 @@ CREDIT_LINE_KINDS = (GUARANTEE,)
 #: maintained on those records, the loan link is not either, and HIUPD is
 #: never fetched for an account nobody fetches. The kind was right on every
 #: one of them the whole time; nothing asked.
-TRANSFER_SOURCE_KINDS = (GIRO, SAVINGS)
+#:
+#: Current accounts only (21.12.2026): "nur Girokonten". A savings or
+#: overnight account pays its reference account at most, and an order to
+#: anybody else is refused by the bank after the TAN.
+TRANSFER_SOURCE_KINDS = (GIRO,)
 
 
 def kind_of(kefiya_login):
