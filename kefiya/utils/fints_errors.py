@@ -50,5 +50,9 @@ class FormatRefused(Exception):
     sendet der Aufrufer im selben Vorgang einmal im naechsten Format -- so
     gewollt am 21.12.2026: "wenn ein Uebertragungsfehler auftritt, der
     behebbar ist, behebe ihn immer gleich". Der Text ist die Meldung, die
-    sonst gezeigt worden waere.
+    sonst gezeigt worden waere; ``schema`` das Format, das abgelehnt wurde.
     """
+
+    def __init__(self, message, schema=None):
+        super().__init__(message)
+        self.schema = schema

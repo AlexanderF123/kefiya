@@ -179,8 +179,8 @@ class TestImSelbenSenden(unittest.TestCase):
         body = self.controller.split("def _refuse_a_refused_order(")[1]
         body = body.split("\n    def ")[0]
         self.assertIn('if following and getattr(self, "format_retry", False):'
-                      "\n            raise FormatRefused(message)", body)
-        self.assertLess(body.index("raise FormatRefused(message)"),
+                      "\n            raise FormatRefused(message,", body)
+        self.assertLess(body.index("raise FormatRefused(message,"),
                         body.index("frappe.throw(message"))
 
     def test_nur_mit_einem_weg_zum_neubau(self):
@@ -191,7 +191,8 @@ class TestImSelbenSenden(unittest.TestCase):
         body = self.client.split("def _submit_fixing_the_format(")[1]
         body = body.split("\ndef ")[0]
         self.assertIn("lambda: submit(controller, True)", body)
-        self.assertIn("lambda: submit(second, False)", body)
+        self.assertIn("lambda: submit(second, False, avoid)", body)
+        self.assertIn("avoid = {refused.schema}", body)
         self.assertEqual(body.count("submit("), 2)
         self.assertEqual(body.count("except FormatRefused"), 1)
 
@@ -233,3 +234,79 @@ class TestDieGanzeNachrichtAbgelehnt(unittest.TestCase):
         self.assertIsNone(fints_response.refused_in_answer(
             [("0020", "Auftrag ausgefuehrt.", None)]))
         self.assertIsNone(fints_response.refused_in_answer(None))
+
+
+class TestAuchBeiAblehnungDerGanzenNachricht(unittest.TestCase):
+    """9050/9110 ohne Ausfuehrung: auch dann einmal das naechste Format,
+    bei jeder Bank -- aber nicht gemerkt, die Bank hat das Format nicht
+    genannt."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(CONTROLLER, encoding="utf-8") as handle:
+            cls.controller = handle.read()
+
+    def _body(self):
+        return self.controller.split("def _refuse_a_refused_order(")[1]\
+            .split("\n    def ")[0]
+
+    def test_naechstes_format_ohne_merken(self):
+        body = self._body()
+        branch = body.split("elif whole_message and not"
+                            " fints_response.something_executed(answer):")[1]
+        branch = branch.split("frappe.log_error(")[0]
+        self.assertIn("sepa_descriptor.next_after(", branch)
+        self.assertNotIn("_remember_refused_schema", branch)
+
+    def test_der_hinweis_nur_wenn_gemerkt(self):
+        self.assertIn("if following and kept:", self._body())
+
+    def test_nie_dasselbe_format_zweimal(self):
+        self.assertIn('| set(getattr(self, "avoid_schemas", None) or ())',
+                      self.controller)
+        self.assertIn("self.avoid_schemas = set(avoid_schemas or ())",
+                      self.controller)
+
+    def test_ausgefuehrt_heisst_kein_zweiter_versuch(self):
+        from kefiya.utils import fints_response
+
+        self.assertTrue(fints_response.something_executed(
+            [("0020", "Auftrag ausgefuehrt.", None)]))
+        self.assertTrue(fints_response.something_executed(
+            [("0900", "Freigabe erfolgreich", None)]))
+        self.assertFalse(fints_response.something_executed(
+            [("9050", "Die Nachricht enthaelt Fehler.", None),
+             ("9110", "Technischer Fehler", None)]))
+
+
+class TestDasFunktionierendeFormatWirdGemerkt(unittest.TestCase):
+    """21.12.2026: "merke dir, wenn ein Format nicht geht, aber ein
+    anderes"."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open(CONTROLLER, encoding="utf-8") as handle:
+            cls.controller = handle.read()
+        with open(os.path.join(HIER, "..", "..", "utils", "client.py"),
+                  encoding="utf-8") as handle:
+            cls.client = handle.read()
+
+    def test_nach_dem_gelungenen_zweiten_versuch(self):
+        body = self.client.split("def _submit_fixing_the_format(")[1]
+        body = body.split("\ndef ")[0]
+        self.assertLess(body.index("lambda: submit(second, False, avoid)"),
+                        body.index("second.remember_working_schema(avoid)"))
+
+    def test_beides_wird_gemerkt(self):
+        body = self.controller.split("def remember_working_schema(")[1]
+        body = body.split("\n    def ")[0]
+        self.assertIn("frappe.db.set_global(self._works_key(kind), schema)",
+                      body)
+        self.assertIn("set(refused_before or ())", body)
+
+    def test_das_funktionierende_kommt_zuerst(self):
+        body = self.controller.split("def _pain_descriptor(")[1]
+        body = body.split("\n    def ")[0]
+        self.assertLess(body.index("self._working_schema(self.sepa_kind)"),
+                        body.index("sepa_descriptor.schema_for("))
+        self.assertIn("works not in refused", body)

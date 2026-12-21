@@ -447,3 +447,16 @@ def refused_in_answer(lines):
          "reference": line[2] if len(line) > 2 else None,
          "text": str(line[1] or ""), "detail": None}
         for line in errors]}
+
+
+def something_executed(lines):
+    """Did the answer report anything as carried out or released?
+
+    "0020 Auftrag ausgefuehrt" / "Ausfuehrungsbestaetigung", "0900 Freigabe
+    erfolgreich". Where either stands, a second attempt is never made: the
+    bank may hold the order already.
+
+    :param lines: (code, text, reference) of the LAST answer only
+    """
+    return any(str(line[0] or "") in ("0020", "0900")
+               for line in (lines or ()) if line)
