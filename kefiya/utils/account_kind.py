@@ -74,7 +74,11 @@ CREDIT_LINE_KINDS = (GUARANTEE,)
 #: maintained on those records, the loan link is not either, and HIUPD is
 #: never fetched for an account nobody fetches. The kind was right on every
 #: one of them the whole time; nothing asked.
-TRANSFER_SOURCE_KINDS = (GIRO, SAVINGS)
+#:
+#: Current accounts only (21.12.2026): "nur Girokonten". A savings or
+#: overnight account pays its reference account at most, and an order to
+#: anybody else is refused by the bank after the TAN.
+TRANSFER_SOURCE_KINDS = (GIRO,)
 
 
 def kind_of(kefiya_login):
@@ -119,6 +123,50 @@ def counts_towards_liquidity(kefiya_login):
     belong in an overview, none of them belongs in its sum.
     """
     return kind_of(kefiya_login) in PAYMENT_KINDS
+
+
+def follow_the_bank(blz, fints_login, listed):
+    """Set the kind of every login of this access to what the bank says.
+
+    ``listed`` is the bank's full account list (upd_accounts.listed_accounts).
+    Each login is matched to its entry by IBAN or by the number in it; where
+    the bank's type is certain, the login takes the kind it names -- except
+    a guarantee or shares, which only a person can tell. Without touching the
+    modified stamp. Once per access and request: every login of a fetch
+    reads the same list. Never raises: it runs on a read.
+
+    :return: {login: new kind} of what changed
+    """
+    from kefiya.utils import upd_accounts
+
+    changed = {}
+    try:
+        if not (blz and fints_login and listed):
+            return changed
+        done = frappe.flags.get("kefiya_kinds_followed") or set()
+        if (blz, fints_login) in done:
+            return changed
+        done.add((blz, fints_login))
+        frappe.flags.kefiya_kinds_followed = done
+        logins = frappe.get_all(
+            "Kefiya Login", filters={"blz": blz, "fints_login": fints_login},
+            fields=["name", "account_iban", "account_kind"],
+            limit_page_length=0)
+        for login in logins:
+            entry = upd_accounts.find(listed, login.account_iban)
+            if not entry:
+                continue
+            kind = upd_accounts.login_kind_from_bank(
+                entry.get("account_type"), login.account_kind)
+            if kind:
+                frappe.db.set_value("Kefiya Login", login.name,
+                                    "account_kind", kind,
+                                    update_modified=False)
+                changed[login.name] = kind
+    except Exception:
+        frappe.log_error(title="Kefiya: account kinds from the bank's list",
+                         message=frappe.get_traceback())
+    return changed
 
 
 def can_send_transfers(kefiya_login):

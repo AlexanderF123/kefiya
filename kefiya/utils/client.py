@@ -1428,9 +1428,12 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
     interactive = {"docname": user_scope, "enabled": True}
     try:
         controller = FinTSController(kefiya_login, interactive)
+        # What the bank refused before is not sent again; this path cannot
+        # rebuild the message, so it gets no second attempt.
         result = controller.submit_sepa_transfer(
             xml_content, instant_payment=instant_payment,
-            payment_reference=payment_request_name)
+            payment_reference=payment_request_name,
+            formats=controller.sepa_formats(instant_payment))
     except Exception:
         # release the lock on hard failure so the user can retry deliberately;
         # the audit log + bank statement remain the source of truth.
@@ -1551,9 +1554,9 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
     interactive = {"docname": user_scope, "enabled": True}
     try:
         controller = FinTSController(doc.kefiya_login, interactive)
-        result = _submit_fixing_the_format(
+        result = _send_in_a_format_the_bank_takes(
             controller, doc.kefiya_login, interactive,
-            lambda ctl, retry, avoid=None: ctl.submit_sepa_transfer(
+            lambda ctl, formats, tried: ctl.submit_sepa_transfer(
                 pain_xml,
                 instant_payment=cint(doc.instant_payment),
                 payment_reference=transfer_name,
@@ -1562,9 +1565,9 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
                 scheduled=scheduled,
                 rebuild_pain=lambda schema: doc.build_pain001(
                     schema=schema)[0],
-                format_retry=retry,
-                avoid_schemas=avoid,
-            ))
+                formats=formats,
+                tried=tried,
+            ), cint(doc.instant_payment), scheduled)
     except Exception as exc:
         # Release the lock so the user can retry deliberately; the audit log
         # and the bank statement remain the source of truth.
@@ -1587,68 +1590,67 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
     return result
 
 
-def _submit_fixing_the_format(controller, kefiya_login, interactive, submit):
+def _send_in_a_format_the_bank_takes(controller, kefiya_login, interactive,
+                                      submit, instant_payment, scheduled):
     """Send; if the bank refuses the SEPA format, send once more in the next.
 
-    At every bank, for every kind of transfer. Two refusals count: "9210
-    Sepa-Format nicht mehr gueltig", which names the format and is kept
-    (_remember_refused_schema), and a refusal of the whole message (9050 /
-    9110) with nothing carried out, which may be the format and is not kept.
-    Both come before anything is executed. The second attempt is never
-    built in the format the first was refused in (avoid_schemas). Once
-    only -- the second attempt ends like any other send, a refusal
-    included. The TAN, where the bank asks one, is the user's as
-    always. On 21.12.2026 the user had to send twice and then pay in the
-    online banking; the rule since: a fixable transmission error is fixed
-    at once.
+    At every bank, for every kind of transfer (21.12.2026: "wenn ein
+    Uebertragungsfehler auftritt, der behebbar ist, behebe ihn immer
+    gleich"). The formats to try come from what this bank answered before
+    (sepa_formats) and its own list: at most two, the second never one the
+    first was refused in. A refusal of the format -- named ("Sepa-Format
+    nicht mehr gueltig") or of the whole message with nothing carried out
+    -- comes before anything is executed. The TAN, where the bank asks one,
+    is the user's as always.
 
-    Both attempts are recorded: whatever ends one of them other than a TAN
-    request leaves the whole bank traffic in the Error Log (_recorded).
+    What the bank answered is kept in one record: a named refusal, and
+    after a second attempt that went through, the first as refused and the
+    second as the one that works ("merke dir, wenn ein Format nicht geht,
+    aber ein anderes"). Every attempt is recorded (_recorded).
 
-    :param submit: callable(controller, format_retry, avoid_schemas)
-        -> result
+    :param submit: callable(controller, formats, tried) -> result
     """
+    from kefiya.utils import sepa_formats
     from kefiya.utils.fints_controller import FinTSController
     from kefiya.utils.fints_errors import FormatRefused
 
+    known = controller.sepa_formats(instant_payment, scheduled)
+
+    def send(tried):
+        # A refused order leaves its dialog behind: each further attempt on
+        # a connection of its own.
+        ctl = FinTSController(kefiya_login, interactive) if tried \
+            else controller
+        result = _recorded(ctl, kefiya_login,
+                           lambda: submit(ctl, known, tried))
+        return result, getattr(ctl, "sepa_schema", None)
+
     try:
-        return _recorded(controller, kefiya_login,
-                         lambda: submit(controller, True))
-    except FormatRefused as refused:
-        second = FinTSController(kefiya_login, interactive)
-        avoid = {refused.schema} if refused.schema else set()
-        result = _recorded(second, kefiya_login,
-                           lambda: submit(second, False, avoid))
-        # The bank took the second format where it refused the first: both
-        # are kept, so the next order of this kind starts with the one that
-        # works ("merke dir, wenn ein Format nicht geht, aber ein anderes",
-        # 21.12.2026).
-        second.remember_working_schema(avoid)
-        return result
+        result = sepa_formats.send_in_turn(known, send)
+    except FormatRefused as refusal:
+        # Kept though the refusal rolls the request back; nothing of the
+        # order reached the bank. save() never raises.
+        if known.save():
+            frappe.db.commit()  # nosemgrep -- outlives the refusal's rollback
+        frappe.throw(str(refusal), title=_("Refused by the bank"))
+    known.save()
+    return result
 
 
 def _recorded(controller, kefiya_login, send):
     """Run a send with the bank traffic recorded; write it if the send fails.
 
     "Schreibe immer alles mit, damit wir das nicht hundertmal nachbauen
-    muessen" (21.12.2026): on 20. and 21.12. the cause of three refusals
-    could only be guessed, because the traffic of a send was never kept.
-    A TAN request is no failure and is not written. fints masks PIN and TAN.
+    muessen" (21.12.2026). The app's one recorder, log_bank_traffic_on_error,
+    which leaves a TAN request alone: that is no failure. fints masks PIN
+    and TAN.
     """
-    from kefiya.utils.fints_bank_errors import recording_bank_traffic
-    from kefiya.utils.fints_errors import TanInteractionRequired
+    from kefiya.utils.fints_bank_errors import log_bank_traffic_on_error
 
-    with recording_bank_traffic(
-            getattr(controller, "fints_connection", None)) as traffic:
-        try:
-            return send()
-        except TanInteractionRequired:
-            raise
-        except Exception as exc:
-            traffic.write(
-                "Kefiya: transfer not sent -- the bank traffic",
-                head="login={0}\n{1}".format(kefiya_login, exc))
-            raise
+    with log_bank_traffic_on_error(
+            getattr(controller, "fints_connection", None),
+            "Kefiya: transfer not sent -- {0}".format(kefiya_login)[:140]):
+        return send()
 
 
 def _mark_sent(docs, result, scheduled):
@@ -2434,9 +2436,9 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
     controller = None
     try:
         controller = FinTSController(kefiya_login, interactive)
-        result = _submit_fixing_the_format(
+        result = _send_in_a_format_the_bank_takes(
             controller, kefiya_login, interactive,
-            lambda ctl, retry, avoid=None: ctl.submit_sepa_transfer(
+            lambda ctl, formats, tried: ctl.submit_sepa_transfer(
                 pain_xml,
                 instant_payment=cint(docs[0].instant_payment),
                 payment_reference=",".join(transfer_names)[:140],
@@ -2445,9 +2447,9 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
                 scheduled=scheduled,
                 rebuild_pain=lambda schema: build_pain001_for(
                     docs, schema=schema)[0],
-                format_retry=retry,
-                avoid_schemas=avoid,
-            ))
+                formats=formats,
+                tried=tried,
+            ), cint(docs[0].instant_payment), scheduled)
     except Exception as exc:
         for key in lock_keys:
             frappe.cache().delete_value(key)

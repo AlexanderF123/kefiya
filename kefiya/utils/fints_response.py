@@ -460,3 +460,40 @@ def something_executed(lines):
     """
     return any(str(line[0] or "") in ("0020", "0900")
                for line in (lines or ()) if line)
+
+
+#: What kind of refusal an answer is (refusal_of).
+NO_REFUSAL = "none"
+ORDER_REFUSED = "order"
+FORMAT_NAMED = "format"
+WHOLE_MESSAGE = "message"
+
+
+def refusal_of(verdict, answer):
+    """What the bank refused, as one word, and the verdict to say it with.
+
+    - FORMAT_NAMED: "9210 Sepa-Format nicht mehr gueltig" -- the bank names
+      the format;
+    - WHOLE_MESSAGE: the whole message refused (9050/9110), nothing carried
+      out -- may be the format, the bank does not say;
+    - ORDER_REFUSED: any other refusal;
+    - NO_REFUSAL.
+
+    The first two are the ones a send may fix itself, in another format
+    (client._send_in_a_format_the_bank_takes).
+
+    :param verdict: verdict_of() of the order's own answer
+    :param answer: (code, text, reference) of the LAST answer only
+    :return: (kind, verdict)
+    """
+    from kefiya.utils.sepa_descriptor import format_refused
+
+    if refused(verdict):
+        kind = FORMAT_NAMED if format_refused(verdict) else ORDER_REFUSED
+        return kind, verdict
+    whole = refused_in_answer(answer)
+    if whole:
+        if something_executed(answer):
+            return ORDER_REFUSED, whole
+        return WHOLE_MESSAGE, whole
+    return NO_REFUSAL, verdict

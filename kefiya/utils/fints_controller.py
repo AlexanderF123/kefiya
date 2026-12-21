@@ -490,7 +490,7 @@ class FinTSController(TanSession):
                         # Recorded, so a release that does not go through
                         # leaves the bank's whole answer behind (below).
                         with recording_bank_traffic(
-                                self.fints_connection) as self.release_traffic:
+                                self.fints_connection) as traffic:
                             self._resume_and_answer_the_parked_tan(tan)
                     except TanInteractionRequired:
                         # The legitimate "ask the user" path, not a failure -- but
@@ -540,7 +540,7 @@ class FinTSController(TanSession):
                         else:
                             self.release_outcome = release_outcome.FAILED
                     if self.release_outcome != release_outcome.RELEASED:
-                        self.release_traffic.write(
+                        traffic.write(
                             "Kefiya: release not given -- the bank traffic",
                             head="login={0} outcome={1}".format(
                                 self.kefiya_login.name,
@@ -654,66 +654,37 @@ class FinTSController(TanSession):
             response = getattr(
                 self.fints_connection, "init_tan_response", None)
         verdict = fints_response.verdict_of(response)
-        answer = getattr(self.fints_connection, "last_answer", None)
-        whole_message = False
-        if not fints_response.refused(verdict):
-            # Refused for the whole message, not for the order: the order's
-            # answer is empty then. See fints_response.refused_in_answer.
-            whole = fints_response.refused_in_answer(answer)
-            if whole:
-                verdict, whole_message = whole, True
-        if not fints_response.refused(verdict):
+        kind, verdict = fints_response.refusal_of(
+            verdict, getattr(self.fints_connection, "last_answer", None))
+        if kind == fints_response.NO_REFUSAL:
             return verdict
-        # "9210 Sepa-Format nicht mehr gueltig": the bank says which schema
-        # it no longer takes, and its own list may not (comdirect,
-        # 20.12.2026). Kept, so the user's next send is built in the other.
-        following = None
-        kept = sepa_descriptor.format_refused(verdict)
-        if kept:
-            following = self._remember_refused_schema()
-        elif whole_message and not fints_response.something_executed(answer):
-            # The whole message refused (9050/9110) and nothing carried out:
-            # the file may be what the bank cannot read -- comdirect answered
-            # pain.001.001.09 so on 21.12.2026. Worth one more try in the
-            # next format, at every bank; not kept, because the bank did not
-            # say it was the format.
-            following = sepa_descriptor.next_after(
-                self._refused_schemas(getattr(self, "sepa_kind", None))
-                | set(getattr(self, "avoid_schemas", None) or ())
-                | {getattr(self, "sepa_schema", None)},
-                getattr(self, "sepa_formats_listed", None))
         frappe.log_error(
             title="Kefiya: the bank refused the order",
             message="login={0}\n{1}\n\nSEPA schema sent: {2}\nSEPA formats"
-                    " the bank lists: {3}\nNext order of this kind:"
-                    " {4}".format(
+                    " the bank lists: {3}\nRefusal: {4}".format(
                         self.kefiya_login.name,
                         fints_response.as_text(verdict),
                         getattr(self, "sepa_schema", None) or "(not chosen)",
                         ", ".join(getattr(self, "sepa_formats_listed", None)
                                   or []) or "(none read)",
-                        following or "(unchanged)"),
+                        kind),
         )
-        noted = ""
-        if following and kept:
-            noted = "\n\n" + _(
-                "The bank no longer accepts the SEPA format {0} for this kind"
-                " of order. kefiya has noted that: when you send the order"
-                " again, it is built in {1}. Nothing was sent again"
-                " automatically."
-            ).format(getattr(self, "sepa_schema", ""), following)
         # Joined by format, not "+", and the line breaks outside _(): the
         # translation rule refuses both, and each text stays a sentence of
         # its own.
-        message = "{0}\n\n{1}{2}{3}".format(
+        message = "{0}\n\n{1}{2}".format(
             _("The bank refused this order. It was NOT sent."),
-            fints_response.as_text(verdict),
-            noted, _advice_block(verdict))
-        # The format is ours to fix, and there is one left to try: the
-        # caller sends once more in it, in the same send (FormatRefused).
-        if following and getattr(self, "format_retry", False):
-            raise FormatRefused(message,
-                                schema=getattr(self, "sepa_schema", None))
+            fints_response.as_text(verdict), _advice_block(verdict))
+        # A refusal of the format, where the caller chose it: the caller
+        # sends once more in the next (client._send_in_a_format_the_bank_
+        # takes), and says this message only if none is left.
+        if kind in (fints_response.FORMAT_NAMED,
+                    fints_response.WHOLE_MESSAGE) \
+                and getattr(self, "format_chosen_by_caller", False):
+            raise FormatRefused(
+                message, named=kind == fints_response.FORMAT_NAMED,
+                schema=getattr(self, "sepa_schema", None),
+                listed=getattr(self, "sepa_formats_listed", None))
         frappe.throw(message, title=_("Refused by the bank"))
 
     def __init_fints_connection(self):
@@ -1907,6 +1878,11 @@ class FinTSController(TanSession):
                 self.kefiya_login.upd_accounts = stored
         except Exception:
             pass
+        # And the kinds of this access's logins follow the bank's list.
+        from kefiya.utils import account_kind
+        account_kind.follow_the_bank(self.kefiya_login.get("blz"),
+                                     self.kefiya_login.get("fints_login"),
+                                     listed)
 
     def _log_listed_accounts(self, listed, iban):
         """Write the bank's full account list to the Error Log, masked.
@@ -2833,8 +2809,8 @@ class FinTSController(TanSession):
     def submit_sepa_transfer(self, pain_xml, instant_payment=False,
                              payment_reference=None, multiple=False,
                              control_sum=None, scheduled=False,
-                             rebuild_pain=None, format_retry=False,
-                             avoid_schemas=None):
+                             rebuild_pain=None, formats=None,
+                             tried=()):
         """Submit a SEPA credit transfer (pain.001 XML) via FinTS.
 
         Requires a TAN: if the bank asks for one, the request is persisted and
@@ -2857,17 +2833,18 @@ class FinTSController(TanSession):
             pain message's ReqdExctnDt. Use this for "let the bank manage the
             due date"; when we manage it ourselves the payment simply waits in
             the outbox and is sent on the day as a normal transfer.
-        :param format_retry: a refusal of the SEPA format raises
-            FormatRefused instead of ending the send, so the caller can send
-            once more in the next format. Only with ``rebuild_pain``.
+        :param formats: what the bank answered before about the formats
+            (sepa_formats.SepaFormats); the format is chosen from it once
+            the bank's list is known. With ``rebuild_pain`` as well, a
+            refusal of the format raises FormatRefused for the caller to try
+            the next.
+        :param tried: the formats already sent in this send
         :return: {"status": "submitted" | "tan_required", ...}; a scheduled
             order additionally carries the bank's order identifier as
             ``task_id`` where the bank supplies one.
         """
-        self.format_retry = bool(format_retry) and rebuild_pain is not None
-        # Formats the first attempt of this very send was refused in; the
-        # second is never built in one of them.
-        self.avoid_schemas = set(avoid_schemas or ())
+        self.format_chosen_by_caller = formats is not None \
+            and rebuild_pain is not None
         instant_payment = bool(cint(instant_payment))
         multiple = bool(cint(multiple))
         scheduled = bool(cint(scheduled))
@@ -2900,7 +2877,8 @@ class FinTSController(TanSession):
             # and the payee check broke off with "9000 interne Probleme" on
             # its second follow-up, six times. See sepa_descriptor.
             kwargs["pain_descriptor"] = self._pain_descriptor(
-                instant_payment, scheduled=scheduled)
+                instant_payment,
+                formats=formats, tried=tried)
             # The message was built as pain.001.001.03 before the bank's
             # parameters were known. Where the bank no longer lists that
             # schema it is built again, now, in the one it does -- before
@@ -3045,14 +3023,12 @@ class FinTSController(TanSession):
                     getattr(response, "data", None) or {}).get("task_id")
             return result
 
-    def _pain_descriptor(self, instant_payment=False, scheduled=False):
-        """The name of the chosen pain.001 schema in this bank's own list.
+    def listed_formats(self, instant_payment=False):
+        """The pain.001 names this bank lists for the order type. Never raises.
 
         HIIPZS for an instant transfer, HISPAS otherwise; the bank names the
-        formats each order type takes. Never raises -- a bank parameter set
-        this cannot read leaves python-fints' default in place, which is what
-        every order carried before this existed. Written to the log either
-        way, so the next question about a refused order has the answer.
+        formats each order type takes. A bank parameter set this cannot read
+        lists nothing.
         """
         bpd = getattr(self.fints_connection, "bpd", None)
         supported = []
@@ -3065,124 +3041,42 @@ class FinTSController(TanSession):
                     bpd.find_segment_first("HISPAS"))
         except Exception:
             supported = []
+        return supported
+
+    def sepa_formats(self, instant_payment=False, scheduled=False):
+        """What this bank answered before about the formats for this order.
+
+        :return: sepa_formats.SepaFormats
+        """
+        from kefiya.utils import sepa_formats
+
+        return sepa_formats.for_order(
+            self.kefiya_login.get("blz"), instant_payment, scheduled)
+
+    def _pain_descriptor(self, instant_payment=False, formats=None,
+                         tried=()):
+        """The name of the pain.001 schema to send in, in this bank's list.
+
+        Chosen here, inside the connection, where the bank's list is known:
+        from what the bank answered before (``formats``, a SepaFormats) and
+        the formats already tried in this send; without ``formats``, from
+        the list alone. Written to the log either way, so the next question
+        about a refused order has the answer.
+        """
+        supported = self.listed_formats(instant_payment)
         # Kept for the refusal log: "9210 Sepa-Format nicht mehr gueltig"
         # is only readable next to the list the bank gave.
         self.sepa_formats_listed = list(supported)
-        # What this bank already turned down for this kind of order outranks
-        # its list. See sepa_descriptor.schema_for and
-        # _remember_refused_schema.
-        self.sepa_kind = sepa_descriptor.order_kind(instant_payment, scheduled)
-        refused = self._refused_schemas(self.sepa_kind) \
-            | set(getattr(self, "avoid_schemas", None) or ())
-        # The format this bank took after refusing another comes first.
-        works = self._working_schema(self.sepa_kind)
-        if works in sepa_descriptor.PREFERENCE and works not in refused:
-            self.sepa_schema = works
-        else:
-            self.sepa_schema = sepa_descriptor.schema_for(supported, refused)
+        schema = formats.choose(supported, tried) if formats else None
+        self.sepa_schema = schema or sepa_descriptor.schema_for(supported)
         chosen = sepa_descriptor.choose(
             supported, schema=self.sepa_schema,
             default=sepa_descriptor.default_for(self.sepa_schema))
         frappe.logger("kefiya").info(
-            "Kefiya SEPA descriptor: login=%s kind=%s schema=%s chosen=%s"
-            " bank_lists=%s refused=%s", self.kefiya_login.name,
-            self.sepa_kind, self.sepa_schema, chosen, supported,
-            sorted(refused))
+            "Kefiya SEPA descriptor: login=%s schema=%s chosen=%s"
+            " bank_lists=%s", self.kefiya_login.name, self.sepa_schema,
+            chosen, supported)
         return chosen
-
-    def _works_key(self, kind):
-        """Where the format a bank took after refusing another is kept."""
-        return "kefiya_sepa_works:{0}:{1}".format(
-            str(self.kefiya_login.get("blz") or "").strip(), kind)
-
-    def _working_schema(self, kind):
-        """The format this bank took for this kind of order, or None."""
-        try:
-            return frappe.db.get_global(self._works_key(kind)) or None
-        except Exception:
-            return None
-
-    def remember_working_schema(self, refused_before):
-        """Keep the format this send went out in, and the ones refused before.
-
-        Called by the caller once the second attempt of a send was not
-        refused (client._submit_fixing_the_format). The bank's answer to the
-        format is then known both ways. Never raises.
-        """
-        schema = getattr(self, "sepa_schema", None)
-        kind = getattr(self, "sepa_kind", None)
-        if not schema or not kind:
-            return
-        try:
-            frappe.db.set_global(self._works_key(kind), schema)
-            refused = (self._refused_schemas(kind)
-                       | set(refused_before or ())) - {schema}
-            if refused:
-                frappe.db.set_global(self._refusal_key(kind),
-                                     ",".join(sorted(refused)))
-        except Exception:
-            frappe.log_error(
-                title="Kefiya: the working SEPA format could not be kept",
-                message=frappe.get_traceback())
-
-    def _refusal_key(self, kind):
-        """Where a bank's refusal of a schema is kept: per bank code and kind.
-
-        Per bank, not per login: "Sepa-Format nicht mehr gueltig" is what the
-        bank accepts, and every access at that bank meets the same answer.
-        """
-        return "kefiya_sepa_refused:{0}:{1}".format(
-            str(self.kefiya_login.get("blz") or "").strip(), kind)
-
-    def _refused_schemas(self, kind):
-        """The schemas this bank refused for this kind of order.
-
-        Never raises: an unreadable store means nothing refused.
-        """
-        try:
-            raw = frappe.db.get_global(self._refusal_key(kind)) or ""
-        except Exception:
-            return set()
-        return {part.strip() for part in str(raw).split(",") if part.strip()}
-
-    def _remember_refused_schema(self):
-        """Keep that the bank refused the schema just sent. Never raises.
-
-        Written at once -- and again after the rollback, because the refusal
-        that follows is a frappe.throw, which rolls the request back and this
-        with it. The second write commits on its own, after the rollback, so
-        nothing else of the request goes with it.
-
-        Nothing is sent again here. The next send is the user's.
-
-        :return: the schema the next order of this kind will be built in, or
-            None when nothing was kept
-        """
-        schema = getattr(self, "sepa_schema", None)
-        kind = getattr(self, "sepa_kind", None)
-        if not schema or not kind:
-            return None
-        try:
-            refused = self._refused_schemas(kind) | {schema}
-            key = self._refusal_key(kind)
-            value = ",".join(sorted(refused))
-            frappe.db.set_global(key, value)
-        except Exception:
-            return None
-
-        def write_again():
-            try:
-                frappe.db.set_global(key, value)
-                frappe.db.commit()
-            except Exception:
-                pass
-
-        try:
-            frappe.db.after_rollback.add(write_again)
-        except Exception:
-            pass
-        return sepa_descriptor.next_after(
-            refused, getattr(self, "sepa_formats_listed", None))
 
     def _in_the_banks_schema(self, pain_xml, rebuild_pain):
         """The message in the schema _pain_descriptor chose. Never guesses.

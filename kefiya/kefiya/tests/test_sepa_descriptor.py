@@ -138,13 +138,16 @@ class TestDerAuftragTraegtIhn(unittest.TestCase):
         koerper = quelle[quelle.index("    def submit_sepa_transfer("):]
         koerper = koerper[:koerper.index("    def _pain_descriptor(")]
         self.assertIn('kwargs["pain_descriptor"] = self._pain_descriptor(\n'
-                      '                instant_payment, scheduled=scheduled)',
-                      koerper)
+                      '                instant_payment,\n', koerper)
         self.assertLess(koerper.index('kwargs["pain_descriptor"]'),
                         koerper.index("self.fints_connection.sepa_transfer("))
         wahl = quelle[quelle.index("    def _pain_descriptor("):]
         wahl = wahl[:wahl.index("    def _refuse_unsigned(")]
-        self.assertIn('find_segment_first("HIIPZS")', wahl)
-        self.assertIn('find_segment_first("HISPAS")', wahl)
+        self.assertIn("self.listed_formats(instant_payment)", wahl)
+        liste = quelle[quelle.index("    def listed_formats("):]
+        liste = liste[:liste.index("\n    def ", 10)]
+        self.assertIn('find_segment_first("HIIPZS")', liste)
+        self.assertIn('find_segment_first("HISPAS")', liste)
         self.assertIn("sepa_descriptor.choose(\n            supported, schema=self.sepa_schema", wahl)
-        self.assertIn("sepa_descriptor.schema_for(supported, refused)", wahl)
+        self.assertIn("formats.choose(supported, tried)", wahl)
+        self.assertIn("sepa_descriptor.schema_for(supported)", wahl)

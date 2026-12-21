@@ -277,6 +277,32 @@ BANK_ACCOUNT_KIND = {
 }
 
 
+#: Kinds only a person can tell: the bank lists a guarantee as a loan (42)
+#: or as "other" (90), and cooperative shares as "other" too. Never
+#: overwritten by the bank's type.
+KEPT_BY_HAND = ("Guarantee / Credit Line", "Cooperative Shares")
+
+
+def login_kind_from_bank(account_type, current):
+    """The kind a login should have by the bank's own word -- or None.
+
+    None where the bank's type says nothing certain, where the login holds
+    a kind only a person can tell, or where it is right already.
+
+    Twice in two days the kinds were corrected by hand (20. and 21.12.2026,
+    nine and ten logins), each time to what the bank's list had said all
+    along: loans kept as current accounts were offered as payers.
+
+    The same table as for a new login (kind_of, LOGIN_KIND): nothing for
+    0 (Sparkassen send it for giro and overnight accounts alike), building
+    society, insurance or "other".
+    """
+    kind = LOGIN_KIND.get(kind_of(account_type))
+    if not kind or current in KEPT_BY_HAND or kind == current:
+        return None
+    return kind
+
+
 def to_store(accounts):
     """The listed accounts as JSON text for the login, or None if empty."""
     import json

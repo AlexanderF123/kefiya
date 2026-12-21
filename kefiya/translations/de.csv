@@ -1192,7 +1192,6 @@ Securities account,Depot
 Fund account,Fondsdepot
 Building society,Bausparvertrag
 Insurance,Versicherung
-"The bank no longer accepts the SEPA format {0} for this kind of order. kefiya has noted that: when you send the order again, it is built in {1}. Nothing was sent again automatically.","Die Bank nimmt das SEPA-Format {0} für diese Auftragsart nicht mehr an. kefiya hat sich das gemerkt: Wenn Sie den Auftrag erneut senden, wird er in {1} erstellt. Es wurde nichts automatisch erneut gesendet."
 Create missing accounts,Fehlende Konten anlegen
 Will be created,Wird angelegt
 Already has a login,Hat schon einen Bankzugang
@@ -1210,7 +1209,7 @@ Nothing selected.,Nichts ausgewählt.
 "The bank shows only the balance for this account, no bookings.","Die Bank führt für dieses Konto nur den Saldo, keine Umsätze."
 "Cancelled automatically: the bank no longer holds this dated transfer (it is gone from the bank's list of dated transfers).","Automatisch storniert: Die Bank hält diesen terminierten Auftrag nicht mehr (er fehlt in ihrer Liste der terminierten Überweisungen)."
 "order cancelled because the bank no longer holds it: {0}","Auftrag storniert, weil die Bank ihn nicht mehr hält: {0}"
-"{0} is a {1} account. A transfer can only be sent from a current or savings account.","{0} ist ein Konto der Art „{1}“. Überweisungen gehen nur von einem Giro- oder Sparkonto ab."
+"{0} is a {1} account. A transfer can only be sent from a current account.","{0} ist ein Konto der Art „{1}“. Überweisungen gehen nur von einem Girokonto ab."
 Stopped with an error -- see below.,Mit einem Fehler beendet – Einzelheiten darunter.
 In progress...,Läuft ...
 Released in the banking app.,In der Banking-App freigegeben.
