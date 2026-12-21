@@ -26,6 +26,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, now_datetime
 
+from kefiya.utils import account_kind
 from kefiya.utils import four_eyes
 from kefiya.utils import own_transfer
 from kefiya.utils import pain_dk
@@ -72,6 +73,15 @@ class KefiyaTransfer(Document):
     def validate(self):
         if not self.items:
             frappe.throw(_("Add at least one payment."))
+        # The dropdown offers only accounts that can send; an import or a
+        # script does not go through the dropdown.
+        if self.kefiya_login \
+                and not account_kind.can_send_transfers(self.kefiya_login):
+            frappe.throw(_(
+                "{0} is a {1} account. A transfer can only be sent from a"
+                " current or savings account."
+            ).format(self.kefiya_login,
+                     _(account_kind.kind_of(self.kefiya_login))))
 
         total = 0
         # Was an den Texten geaendert wurde, fuer eine Meldung nach

@@ -33,6 +33,8 @@ def _fake(permlevel, levels, user="u@example.com"):
                                    "account": None,
                                    "last_integration_date": "2026-11-01"})
     fake.whitelist = lambda *a, **k: (lambda fn: fn)
+    # As in frappe: the link-field query decorator (transfer_source_query).
+    fake.validate_and_sanitize_search_inputs = lambda fn: fn
     fake._ = lambda s: s
     return fake
 

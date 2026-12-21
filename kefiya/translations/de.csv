@@ -1210,3 +1210,4 @@ Nothing selected.,Nichts ausgewählt.
 "The bank shows only the balance for this account, no bookings.","Die Bank führt für dieses Konto nur den Saldo, keine Umsätze."
 "Cancelled automatically: the bank no longer holds this dated transfer (it is gone from the bank's list of dated transfers).","Automatisch storniert: Die Bank hält diesen terminierten Auftrag nicht mehr (er fehlt in ihrer Liste der terminierten Überweisungen)."
 "order cancelled because the bank no longer holds it: {0}","Auftrag storniert, weil die Bank ihn nicht mehr hält: {0}"
+"{0} is a {1} account. A transfer can only be sent from a current or savings account.","{0} ist ein Konto der Art „{1}“. Überweisungen gehen nur von einem Giro- oder Sparkonto ab."
