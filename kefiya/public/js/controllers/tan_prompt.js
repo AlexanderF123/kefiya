@@ -139,33 +139,27 @@ frappe.provide("kefiya");
                     transfer_names: JSON.stringify(transfer.names || []) },
             freeze: true,
             freeze_message: __("Sending the TAN to the bank …"),
+            // Every outcome in the session window, none in a box of its own.
+            silent: true,
             callback: function (r) {
                 var m = (r && r.message) || {};
                 if (m.status === "submitted") {
-                    frappe.show_alert({
-                        message: __("Handed to the bank: {0} orders",
-                            [(m.sent || transfer.names || []).length]),
-                        indicator: "green" }, 8);
+                    kefiya.progress.say(__("Handed to the bank: {0} orders",
+                        [(m.sent || transfer.names || []).length]), "", "ok");
                     if (done) done(true);
                 } else if (m.status === "tan_required") {
-                    frappe.show_alert({
-                        message: decoupled
-                            ? __("The bank has not reported the release yet."
-                                + " The order is still marked as not sent.")
-                            : __("The bank asks for another TAN."),
-                        indicator: "orange" }, 8);
+                    kefiya.progress.say(decoupled
+                        ? __("The bank has not reported the release yet. The order is still marked as not sent.")
+                        : __("The bank asks for another TAN."), "", "warn");
                     if (done) done(false);
                 } else {
-                    frappe.msgprint({ title: __("Not sent"), indicator: "red",
-                        message: frappe.utils.escape_html(
-                            m.message || __("Unknown error.")) });
+                    kefiya.progress.say(__("Not sent"),
+                        m.message || __("Unknown error."), "error");
                     if (done) done(false);
                 }
             },
             error: function (r) {
-                frappe.msgprint({ title: __("Not sent"), indicator: "red",
-                    message: frappe.utils.escape_html(
-                        kefiya.call_error ? kefiya.call_error(r) : "") });
+                kefiya.progress.failed(__("Not sent"), r);
                 if (done) done(false);
             }
         });
@@ -467,10 +461,10 @@ frappe.provide("kefiya");
     function waitingBox(login, names, ceiling, onStop) {
         var esc = frappe.utils.escape_html;
         var closing = false;
-        // Opened for this wait? Then it goes with it. It stood there empty
-        // ("Starting ...") once the wait had ended, the outcome told in a
-        // box of its own on top (18.12.2026).
-        var ownWindow = !kefiya.progress.is_open();
+        // The window stays when the wait ends: the outcome is said in it
+        // (kefiya.progress.say), not in a box of its own on top -- one
+        // window per transfer (21.12.2026). It used to close with the wait
+        // because it then stood there empty (18.12.2026).
         // In the session window too, below the log: one window for the whole
         // bank session (02.12.2026).
         // One button, the only way out while the wait runs: it says what it
@@ -500,7 +494,6 @@ frappe.provide("kefiya");
             close: function () {
                 closing = true;
                 d.hide();
-                if (ownWindow) kefiya.progress.hide();
             },
         };
     }

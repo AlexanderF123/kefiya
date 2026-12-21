@@ -64,7 +64,8 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 					       font-family: var(--font-stack-monospace, monospace);
 					       font-size: 11px; line-height: 1.7;
 					       background: var(--control-bg, #f4f5f6);
-					       border-radius: 6px; padding: 8px 10px;"></div>
+					       border-radius: 6px; padding: 8px 10px;
+					       white-space: pre-wrap; word-break: break-word;"></div>
 				<div class="kefiya-progress-prompt"
 					style="display: none; margin-top: 12px; padding-top: 10px;
 					       border-top: 1px solid var(--border-color, #d1d8dd);"></div>
@@ -212,6 +213,41 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 	/** Is the session window on screen? */
 	is_open: function () {
 		return !!(this.dialog && this.dialog.$wrapper && this.dialog.display);
+	},
+
+	/**
+	 * The outcome of a send, in this window -- never a window of its own.
+	 *
+	 * One window per transfer and per fetch (21.12.2026): the result, a
+	 * refusal, a server error, "still waiting" -- each went into a msgprint
+	 * of its own, and Frappe added its own error box on top. Now every one of
+	 * them is a line here, under the title that says what it is.
+	 *
+	 * @param {string} title  what happened, e.g. "Not sent"
+	 * @param {string} text   the details, may be empty
+	 * @param {string} kind   "error", "warn" or "ok"
+	 */
+	say: function (title, text, kind) {
+		// Server texts carry <br> and the odd tag; the log shows text.
+		if (text && frappe.utils && frappe.utils.html2text) {
+			text = frappe.utils.html2text(String(text).replace(/<br\s*\/?>/gi, "\n"));
+		}
+		const line = text ? `${title}: ${text}` : title;
+		if (kind === "error") {
+			this.error(line);
+			return;
+		}
+		this.note(line, false);
+		if (kind === "ok") {
+			this.finished = true;
+			this.show_state();
+		}
+	},
+
+	/** A failed frappe.call, said in this window. */
+	failed: function (title, r) {
+		this.say(title, (kefiya.call_error && kefiya.call_error(r))
+			|| __("Unknown error."), "error");
 	},
 
 	/** A plain line in the log, opening the window if needed. */

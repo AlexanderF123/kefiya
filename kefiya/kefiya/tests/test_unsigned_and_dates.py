@@ -165,9 +165,10 @@ class TestNoEmptySecondDialog(unittest.TestCase):
 
     def test_the_dialogs_all_go_through_it(self):
         body = _source("public", "js", "controllers", "payment_outbox.js")
-        for title in ('__("Not sent")', '__("Not approved")',
-                      '__("Not changed")'):
+        for title in ('__("Not approved")', '__("Not changed")'):
             self.assertIn("reportFailure(" + title, body, title)
+        # A send's failure goes into the session window (21.12.2026).
+        self.assertIn('kefiya.progress.failed(__("Not sent"), r);', body)
 
     def test_the_inline_load_error_still_says_something(self):
         """That one is not a second dialog -- it replaces the page, so a bare

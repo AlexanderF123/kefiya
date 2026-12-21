@@ -36,9 +36,16 @@ class TestOneWayOut(unittest.TestCase):
         clear = source.split("clear_prompt: function () {")[1]
         self.assertIn("this.set_exits(true);", clear.split("},")[0])
 
-    def test_a_window_opened_for_the_wait_goes_with_it(self):
+    def test_the_window_stays_and_says_the_outcome(self):
+        """21.12.2026, one window per transfer: the wait ends, the window
+        stays and the outcome is said in it -- not closed, and not a box of
+        its own on top."""
         source = _read("tan_prompt.js")
-        self.assertIn("if (ownWindow) kefiya.progress.hide();", source)
+        self.assertNotIn("kefiya.progress.hide();", source.split(
+            "function waitingBox(")[1].split("\n    }\n")[0])
+        flow = _read("fints_transfer_flow.js")
+        self.assertIn('say(__("Release failed"), message || "", "error");',
+                      flow)
 
 
 class TestCloseClosesThisWindow(unittest.TestCase):

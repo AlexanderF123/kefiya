@@ -15,18 +15,20 @@
  * produce no code to type -- so a decoupled release opens none.
  */
 function kefiya_handle_transfer_response(frm, msg) {
+    // Every outcome goes into the one session window (kefiya.progress.say),
+    // none into a window of its own -- one window per transfer.
+    const say = kefiya.progress.say.bind(kefiya.progress);
     if (!msg) {
-        frappe.msgprint(__("No response from server."));
+        say(__("No response from server."), "", "error");
         return;
     }
     if (msg.status === "submitted") {
-        frappe.show_alert({ message: __("Transfer submitted."), indicator: "green" });
+        say(__("Transfer submitted."), "", "ok");
         frm.reload_doc();
     } else if (msg.status === "kept_here") {
         // Over today's limit as a dated transfer: kept here and sent on its
         // date instead. Nothing went to the bank.
-        frappe.msgprint({ title: __("Kept here until its date"),
-            indicator: "orange", message: msg.message || "" });
+        say(__("Kept here until its date"), msg.message || "", "warn");
         frm.reload_doc();
     } else if (msg.status === "tan_required") {
         // Nothing to open. The server published the release box before it
@@ -38,11 +40,8 @@ function kefiya_handle_transfer_response(frm, msg) {
         // be right.
         // Pressed Send again while the bank still waits for the release:
         // said in full, then waited for once more -- not "Transfer failed".
-        frappe.show_alert({
-            message: msg.still_waiting && msg.message
-                ? msg.message : __("The bank asks for a release."),
-            indicator: "orange"
-        }, msg.still_waiting ? 15 : 8);
+        say(msg.still_waiting && msg.message
+            ? msg.message : __("The bank asks for a release."), "", "warn");
         // A TAN to type (photoTAN): the box comes with the answer, not only
         // over the live connection, which delivered nothing on 18.12.2026.
         if (!msg.decoupled && msg.prompt && kefiya.interactive
@@ -58,18 +57,14 @@ function kefiya_handle_transfer_response(frm, msg) {
                 scope: frm.doc.name,
                 done: function (status, message) {
                     if (status === "submitted") {
-                        frappe.show_alert({ message: __("Released in the"
-                            + " banking app. Transfer submitted."),
-                            indicator: "green" });
+                        say(__("Released in the banking app. Transfer submitted."), "",
+                            "ok");
                     } else if (status === "error") {
-                        frappe.msgprint({ title: __("Release failed"),
-                            indicator: "red", message: message || "" });
+                        say(__("Release failed"), message || "", "error");
                     } else {
-                        frappe.msgprint({ title: __("Still waiting for the"
-                            + " release"), indicator: "orange",
-                            message: __("The bank has not reported the"
-                                + " release. Check your online banking"
-                                + " before sending again.") });
+                        say(__("Still waiting for the release"),
+                            __("The bank has not reported the release. Check your online banking before sending again."),
+                            "warn");
                     }
                     frm.reload_doc();
                 }
@@ -86,25 +81,39 @@ function kefiya_handle_transfer_response(frm, msg) {
         // spot, and sent again once the date is set.
         kefiya.funds_way_out(msg, {
             resend: function () {
-                frappe.call({
-                    method: "kefiya.utils.client.submit_kefiya_transfer",
-                    args: { transfer_name: frm.doc.name,
-                            user_scope: frm.docname, confirmed: 1 },
-                    freeze: true,
-                    callback: function (r) {
-                        kefiya_handle_transfer_response(frm, r.message);
-                    }
-                });
+                kefiya_send_transfer(frm);
             },
             changed: function () { frm.reload_doc(); }
         });
     } else {
-        frappe.msgprint({
-            title: __("Transfer failed"),
-            indicator: "red",
-            message: msg.message || __("Unknown error")
-        });
+        say(__("Transfer failed"), msg.message || __("Unknown error"),
+            "error");
     }
+}
+
+/**
+ * Send this transfer and hand the answer to kefiya_handle_transfer_response.
+ *
+ * silent: a refusal the server throws ("Von der Bank abgelehnt") is said in
+ * the session window like every other outcome, not in Frappe's error box on
+ * top of it.
+ */
+function kefiya_send_transfer(frm) {
+    frappe.call({
+        method: "kefiya.utils.client.submit_kefiya_transfer",
+        args: { transfer_name: frm.doc.name,
+                user_scope: frm.docname, confirmed: 1 },
+        freeze: true,
+        freeze_message: __("Sending to bank..."),
+        silent: true,
+        callback: function (r) {
+            kefiya_handle_transfer_response(frm, r && r.message);
+        },
+        error: function (r) {
+            kefiya.progress.failed(__("Not sent"), r);
+            frm.reload_doc();
+        },
+    });
 }
 
 /**
@@ -151,20 +160,11 @@ function kefiya_offer_pay_now(frm, msg) {
             }).then(function (r) {
                 const res = (r && r.message) || {};
                 if (res.status !== "ok") {
-                    frappe.msgprint({ title: __("Not changed"), indicator: "red",
-                        message: frappe.utils.escape_html(res.message || "") });
+                    kefiya.progress.say(__("Not changed"), res.message || "",
+                        "error");
                     return;
                 }
-                frappe.call({
-                    method: "kefiya.utils.client.submit_kefiya_transfer",
-                    args: { transfer_name: frm.doc.name,
-                            user_scope: frm.docname, confirmed: 1 },
-                    freeze: true,
-                    freeze_message: __("Sending to bank..."),
-                    callback: function (r2) {
-                        kefiya_handle_transfer_response(frm, r2.message);
-                    },
-                });
+                kefiya_send_transfer(frm);
             });
         });
 }
