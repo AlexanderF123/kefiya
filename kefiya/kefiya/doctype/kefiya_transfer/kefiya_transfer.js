@@ -546,19 +546,7 @@ function kefiya_confirm_and_send(frm) {
 				return;
 			}
 			d.hide();
-			frappe.call({
-				method: "kefiya.utils.client.submit_kefiya_transfer",
-				args: {
-					transfer_name: frm.doc.name,
-					user_scope: frm.docname,
-					confirmed: 1,
-				},
-				freeze: true,
-				freeze_message: __("Sending to bank..."),
-				callback: function (r) {
-					kefiya_handle_transfer_response(frm, r.message);
-				},
-			});
+			kefiya_send_transfer(frm);
 		},
 	});
 	d.show();

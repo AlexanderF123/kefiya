@@ -1089,6 +1089,9 @@ kefiya.payment_outbox = function (root) {
 			freeze: true,
 			freeze_message: approving
 				? __("Approving and sending …") : __("Sending to the bank …"),
+			// A refusal the server throws goes into the session window
+			// below, not into Frappe's error box on top of it.
+			silent: true,
 		}).then(function (r) {
 			view.busy = false;
 			const m = (r && r.message) || {};
@@ -1104,7 +1107,7 @@ kefiya.payment_outbox = function (root) {
 				m.sent || names);
 		}).catch(function (r) {
 			view.busy = false;
-			reportFailure(__("Not sent"), r);
+			kefiya.progress.failed(__("Not sent"), r);
 			load();
 		});
 	}
@@ -1150,7 +1153,8 @@ kefiya.payment_outbox = function (root) {
 				}).then(function (r) {
 					const res = (r && r.message) || {};
 					if (res.status !== "ok") {
-						reportFailure(__("Not changed"), { message: res.message });
+						kefiya.progress.say(__("Not changed"),
+							res.message || "", "error");
 						return;
 					}
 					handToBank(m.names || names, login, 0);
@@ -1159,16 +1163,15 @@ kefiya.payment_outbox = function (root) {
 		} else if (outcome === "kept") {
 			// Over today's limit as a dated transfer: kept here and sent on
 			// its day instead. Not an error -- and not "handed to the bank".
-			frappe.msgprint({ title: __("Kept here until its date"),
-				indicator: "orange", message: esc(m.message || "") });
+			kefiya.progress.say(__("Kept here until its date"),
+				m.message || "", "warn");
 		} else if (outcome === "error" && m.over_limit && m.can_split
 				&& kefiya.limit_way_out) {
 			// Over the bank's limit: the refusal comes with a table of parts
 			// to edit and place, rather than a sum to work out by hand.
 			kefiya.limit_way_out(m, { changed: load, sendNow: sendNow });
 		} else if (outcome === "error") {
-			frappe.msgprint({ title: __("Not sent"), indicator: "red",
-				message: esc(m.message || "") });
+			kefiya.progress.say(__("Not sent"), m.message || "", "error");
 		} else if (outcome === "payee") {
 			expectTan(login, names);
 			// Nothing was handed to the bank. This branch did not exist, so a
@@ -1188,9 +1191,8 @@ kefiya.payment_outbox = function (root) {
 			});
 			return;
 		} else if (outcome === "release" || outcome === "tan") {
-			frappe.show_alert({ message: m.still_waiting && m.message
-				? m.message : __("The bank asks for a release."),
-				indicator: "orange" }, m.still_waiting ? 15 : 8);
+			kefiya.progress.say(m.still_waiting && m.message
+				? m.message : __("The bank asks for a release."), "", "warn");
 			// A decoupled release is given in the banking app, and nobody
 			// asked the bank afterwards whether it had been: the order stayed
 			// "Due" with no error at all. So this page asks, in later
@@ -1202,9 +1204,8 @@ kefiya.payment_outbox = function (root) {
 			openTanBox(m.prompt);
 		} else {
 			view.selected = {};
-			frappe.show_alert({
-				message: __("Handed to the bank: {0} orders", [count]),
-				indicator: "green" }, 8);
+			kefiya.progress.say(
+				__("Handed to the bank: {0} orders", [count]), "", "ok");
 		}
 		load();
 	}
@@ -1217,20 +1218,15 @@ kefiya.payment_outbox = function (root) {
 			done: function (status, message) {
 				if (status === "submitted") {
 					view.selected = {};
-					frappe.show_alert({
-						message: __("Released in the banking app. Handed to"
-							+ " the bank: {0} orders", [count]),
-						indicator: "green" }, 8);
+					kefiya.progress.say(__("Released in the banking app."), "",
+						"ok");
 				} else if (status === "error") {
-					frappe.msgprint({ title: __("Release failed"),
-						indicator: "red", message: esc(message || "") });
+					kefiya.progress.say(__("Release failed"), message || "",
+						"error");
 				} else {
-					frappe.msgprint({ title: __("Still waiting for the release"),
-						indicator: "orange",
-						message: __("The bank has not reported the release."
-							+ " If you confirmed it in the app, check your"
-							+ " online banking before sending again; the"
-							+ " order is still marked as not sent here.") });
+					kefiya.progress.say(__("Still waiting for the release"),
+						__("The bank has not reported the release. If you confirmed it in the app, check your online banking before sending again; the order is still marked as not sent here."),
+						"warn");
 				}
 				load();
 			}
@@ -1335,17 +1331,13 @@ kefiya.payment_outbox = function (root) {
 		function finish(sent, name, why) {
 			view.busy = false;
 			if (why) {
-				frappe.msgprint({
-					title: __("Stopped at {0}", [name]), indicator: "orange",
-					message: "<div>" + __("Sent so far: {0} of {1}.",
-						[sent, names.length]) + "</div>"
-						+ "<div style='margin-top:8px'>" + esc(why) + "</div>",
-				});
+				kefiya.progress.say(__("Stopped at {0}", [name]),
+					__("Sent so far: {0} of {1}.", [sent, names.length])
+						+ " " + why, "error");
 			} else {
 				view.selected = {};
-				frappe.show_alert({
-					message: __("Sent one after another: {0}", [sent]),
-					indicator: "green" }, 8);
+				kefiya.progress.say(
+					__("Sent one after another: {0}", [sent]), "", "ok");
 			}
 			load();
 		}
@@ -1443,6 +1435,7 @@ kefiya.payment_outbox = function (root) {
 					freeze: true,
 					freeze_message: __("Sending {0} of {1} …",
 						[index + 1, names.length]),
+					silent: true,
 				}).then(function (r) {
 					after(index, sent, (r && r.message) || {});
 				});

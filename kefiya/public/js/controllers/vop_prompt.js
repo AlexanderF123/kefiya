@@ -66,11 +66,13 @@ frappe.provide("kefiya");
         var answer = opts.answer || {};
         var remembers = !!(answer.payee_name && answer.iban);
 
-        var d = new frappe.ui.Dialog({
-            title: __("Verification of Payee — mismatch"),
-            fields: [
+        // In the session window, below the log -- one window per transfer
+        // (21.12.2026). It was a dialog of its own on top of it.
+        var progress = kefiya.progress;
+        var box = progress.prompt([
                 {
                     fieldtype: "HTML",
+                    fieldname: "explain",
                     options:
                         "<div class='alert alert-warning' style='margin-bottom:10px'>"
                         + __("The bank could not confirm that the payee name matches the IBAN. <b>No money has been sent.</b>")
@@ -87,17 +89,26 @@ frappe.provide("kefiya");
                     fieldtype: "Check",
                     fieldname: "reviewed",
                     label: __("I verified the recipient against the original document"),
-                    default: 0,
-                    reqd: 1
+                    default: 0
+                },
+                {
+                    fieldtype: "Button",
+                    fieldname: "cancel",
+                    label: __("Cancel transfer"),
+                    click: function () {
+                        box.hide();
+                        progress.say(__("Transfer not released. No money was sent."),
+                            "", "warn");
+                    }
                 }
             ],
-            primary_action_label: __("Release transfer"),
-            primary_action: function (values) {
+            function (values, open) {
                 if (!values.reviewed) {
-                    frappe.msgprint(__("Please confirm you verified the recipient."));
+                    progress.say(__("Please confirm you verified the recipient."),
+                        "", "warn");
                     return;
                 }
-                d.hide();
+                open.hide();
                 frappe.call({
                     method: "kefiya.utils.client.approve_vop_transfer",
                     args: {
@@ -107,21 +118,17 @@ frappe.provide("kefiya");
                     },
                     freeze: true,
                     freeze_message: __("Releasing transfer..."),
+                    silent: true,
                     callback: function (r) {
                         if (opts.onResult) opts.onResult((r && r.message) || {});
+                    },
+                    error: function (r) {
+                        progress.failed(__("Not sent"), r);
                     }
                 });
             },
-            secondary_action_label: __("Cancel transfer"),
-            secondary_action: function () {
-                d.hide();
-                frappe.show_alert({
-                    message: __("Transfer not released. No money was sent."),
-                    indicator: "orange"
-                });
-            }
-        });
-        d.show();
+            __("Verification of Payee — mismatch"),
+            { primary_label: __("Release transfer"), keep_open: true });
     }
 
     kefiya.vop_prompt = vopPrompt;
