@@ -1631,24 +1631,16 @@ def _recorded(controller, kefiya_login, send):
     """Run a send with the bank traffic recorded; write it if the send fails.
 
     "Schreibe immer alles mit, damit wir das nicht hundertmal nachbauen
-    muessen" (21.12.2026): on 20. and 21.12. the cause of three refusals
-    could only be guessed, because the traffic of a send was never kept.
-    A TAN request is no failure and is not written. fints masks PIN and TAN.
+    muessen" (21.12.2026). The app's one recorder, log_bank_traffic_on_error,
+    which leaves a TAN request alone: that is no failure. fints masks PIN
+    and TAN.
     """
-    from kefiya.utils.fints_bank_errors import recording_bank_traffic
-    from kefiya.utils.fints_errors import TanInteractionRequired
+    from kefiya.utils.fints_bank_errors import log_bank_traffic_on_error
 
-    with recording_bank_traffic(
-            getattr(controller, "fints_connection", None)) as traffic:
-        try:
-            return send()
-        except TanInteractionRequired:
-            raise
-        except Exception as exc:
-            traffic.write(
-                "Kefiya: transfer not sent -- the bank traffic",
-                head="login={0}\n{1}".format(kefiya_login, exc))
-            raise
+    with log_bank_traffic_on_error(
+            getattr(controller, "fints_connection", None),
+            "Kefiya: transfer not sent -- {0}".format(kefiya_login)[:140]):
+        return send()
 
 
 def _mark_sent(docs, result, scheduled):

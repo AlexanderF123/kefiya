@@ -165,43 +165,25 @@ def log_bank_traffic_on_error(client, title):
     """On an error, write the bank traffic and any HTTP error answer to the Error Log.
 
     fints only raises e.g. "Bad status code 400". Finding out why needs what
-    was sent and what the bank's server answered, so record both.
+    was sent and what the bank's server answered, so record both. The
+    recording itself is recording_bank_traffic -- one recorder for the whole
+    app; this only decides to write it when the block raises.
 
     Yields a dict whose "name" is set to the Error Log once one was written,
     and whose "bank_errors" holds the bank's 9xxx responses as (code, text).
     """
     error_log = frappe._dict()
-    recorder = _BankTrafficRecorder()
-    http_errors = []
-
-    def keep_http_error(response, *args, **kwargs):
-        if not response.ok:
-            http_errors.append("HTTP {0} from {1}:\n{2}".format(
-                response.status_code, response.url, response.text[:5000]
-            ))
-
-    response_hooks = client.connection.session.hooks["response"]
-    response_hooks.append(keep_http_error)
-    try:
-        with _fints_debug_logging() as fints_logger:
-            fints_logger.addHandler(recorder)
-            try:
-                yield error_log
-            finally:
-                fints_logger.removeHandler(recorder)
-    except (TanInteractionRequired, FetchFailed):
-        raise
-    except Exception:
-        error_log.bank_errors = recorder.bank_errors
-        # Error Log is a MyISAM table, so the entry stays even when Frappe
-        # rolls back the request after frappe.throw
-        error_log.name = frappe.log_error(
-            title=title,
-            message="\n\n".join([frappe.get_traceback(), *http_errors, *recorder.messages]),
-        ).name
-        raise
-    finally:
-        response_hooks.remove(keep_http_error)
+    with recording_bank_traffic(client) as traffic:
+        try:
+            yield error_log
+        except (TanInteractionRequired, FetchFailed):
+            raise
+        except Exception:
+            error_log.bank_errors = traffic.recorder.bank_errors
+            # Error Log is a MyISAM table, so the entry stays even when
+            # Frappe rolls back the request after frappe.throw
+            error_log.name = traffic.write(title, head=frappe.get_traceback())
+            raise
 
 
 class _Traffic(object):

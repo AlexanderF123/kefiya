@@ -490,7 +490,7 @@ class FinTSController(TanSession):
                         # Recorded, so a release that does not go through
                         # leaves the bank's whole answer behind (below).
                         with recording_bank_traffic(
-                                self.fints_connection) as self.release_traffic:
+                                self.fints_connection) as traffic:
                             self._resume_and_answer_the_parked_tan(tan)
                     except TanInteractionRequired:
                         # The legitimate "ask the user" path, not a failure -- but
@@ -540,7 +540,7 @@ class FinTSController(TanSession):
                         else:
                             self.release_outcome = release_outcome.FAILED
                     if self.release_outcome != release_outcome.RELEASED:
-                        self.release_traffic.write(
+                        traffic.write(
                             "Kefiya: release not given -- the bank traffic",
                             head="login={0} outcome={1}".format(
                                 self.kefiya_login.name,

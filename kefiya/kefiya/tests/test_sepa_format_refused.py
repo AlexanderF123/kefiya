@@ -198,15 +198,25 @@ class TestImSelbenSenden(unittest.TestCase):
 
     def test_jeder_versuch_wird_mitgeschrieben(self):
         body = self.client.split("def _recorded(")[1].split("\ndef ")[0]
-        self.assertIn("recording_bank_traffic(", body)
-        self.assertLess(body.index("except TanInteractionRequired:"),
-                        body.index("traffic.write("))
+        self.assertIn("log_bank_traffic_on_error(", body)
 
     def test_die_freigabe_wird_mitgeschrieben(self):
-        self.assertIn("as self.release_traffic:", self.controller)
+        self.assertIn("self.fints_connection) as traffic:", self.controller)
         self.assertIn("if self.release_outcome != release_outcome.RELEASED:"
-                      "\n                        self.release_traffic.write(",
+                      "\n                        traffic.write(",
                       self.controller)
+
+    def test_ein_rekorder_fuer_alles(self):
+        """Fund 3 des Reviews vom 21.12.2026: log_bank_traffic_on_error
+        steht auf recording_bank_traffic, statt eigene Haken zu setzen."""
+        with open(os.path.join(HIER, "..", "..", "utils",
+                               "fints_bank_errors.py"),
+                  encoding="utf-8") as handle:
+            source = handle.read()
+        body = source.split("def log_bank_traffic_on_error(")[1].split(
+            "\ndef ")[0]
+        self.assertIn("with recording_bank_traffic(client) as traffic:", body)
+        self.assertNotIn("hooks", body)
 
     def test_beide_sendewege(self):
         self.assertEqual(self.client.count("_submit_fixing_the_format("), 3)
