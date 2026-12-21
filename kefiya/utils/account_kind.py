@@ -132,6 +132,32 @@ def can_send_transfers(kefiya_login):
 
 
 @frappe.whitelist()
+@frappe.validate_and_sanitize_search_inputs
+def transfer_source_query(doctype: str, txt: str, searchfield: str,
+                          start: int, page_len: int, filters: dict | None):
+    """The payer dropdown of a transfer: only accounts that can send.
+
+    "Ueberweisungen koennen nicht von Darlehen, Avalen, Derivaten ausgefuehrt
+    werden, nur von Zahlungskonten, andere darf man gar nicht auswaehlen
+    koennen" (21.12.2026). The kinds are TRANSFER_SOURCE_KINDS, the same
+    the outbox and the server check use -- not a second list in the form.
+    get_list, so an access the user may not read is not offered either --
+    and nobody without read on Kefiya Login gets an answer at all.
+    """
+    frappe.has_permission("Kefiya Login", "read", throw=True)
+    conditions = {"account_kind": ["in", list(TRANSFER_SOURCE_KINDS)]}
+    company = (filters or {}).get("company")
+    if company:
+        conditions["company"] = company
+    return frappe.get_list(
+        "Kefiya Login", filters=conditions,
+        or_filters={"name": ["like", "%{0}%".format(txt or "")],
+                    "account_iban": ["like", "%{0}%".format(txt or "")]},
+        fields=["name", "account_iban"], order_by="name",
+        limit_start=start, limit_page_length=page_len, as_list=True)
+
+
+@frappe.whitelist()
 def transfer_sources():
     """Every Kefiya Login a transfer may be entered against.
 

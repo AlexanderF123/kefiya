@@ -421,3 +421,42 @@ def refused_as_double(lines):
     """
     return any(str(line[0] or "") == DOUBLE_SUBMISSION
                for line in (lines or ()) if line)
+
+
+def refused_in_answer(lines):
+    """The bank's refusal of the whole message, as a verdict -- or None.
+
+    A refusal can come for the MESSAGE instead of the order: "9050 Die
+    Nachricht enthaelt Fehler", "9110 Technischer Fehler" (comdirect,
+    21.12.2026). The order's own answer then carries nothing, the verdict
+    read from it is UNKNOWN, and the send went on to "the bank asked for no
+    TAN, the account needs a signature" -- a warning about the wrong thing
+    for an order the bank never took. Any 9xxx in the last answer is an
+    error for the whole of it.
+
+    :param lines: (code, text, reference) of the LAST answer only
+        (fints_vop_client: last_answer)
+    :return: {"status": ERROR, "lines": [...]} or None
+    """
+    errors = [line for line in (lines or ()) if line
+              and str(line[0] or "").startswith("9")]
+    if not errors:
+        return None
+    return {"status": ERROR, "lines": [
+        {"code": str(line[0] or ""),
+         "reference": line[2] if len(line) > 2 else None,
+         "text": str(line[1] or ""), "detail": None}
+        for line in errors]}
+
+
+def something_executed(lines):
+    """Did the answer report anything as carried out or released?
+
+    "0020 Auftrag ausgefuehrt" / "Ausfuehrungsbestaetigung", "0900 Freigabe
+    erfolgreich". Where either stands, a second attempt is never made: the
+    bank may hold the order already.
+
+    :param lines: (code, text, reference) of the LAST answer only
+    """
+    return any(str(line[0] or "") in ("0020", "0900")
+               for line in (lines or ()) if line)

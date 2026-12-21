@@ -39,3 +39,20 @@ class BookingsNotOffered(Exception):
     gescheitert, auch der Saldo, den die Bank herausgegeben haette. Kein
     Fehler: der Abruf faehrt ohne Umsaetze fort.
     """
+
+
+class FormatRefused(Exception):
+    """Die Bank hat das SEPA-Format abgelehnt, bevor etwas ausgefuehrt war.
+
+    "9210 Sepa-Format nicht mehr gueltig": die Datei wurde nicht einmal
+    gelesen, ausgefuehrt ist nichts. Ein Format, das die Bank noch nicht
+    abgelehnt hat, ist bekannt. Statt den Nutzer erneut senden zu lassen,
+    sendet der Aufrufer im selben Vorgang einmal im naechsten Format -- so
+    gewollt am 21.12.2026: "wenn ein Uebertragungsfehler auftritt, der
+    behebbar ist, behebe ihn immer gleich". Der Text ist die Meldung, die
+    sonst gezeigt worden waere; ``schema`` das Format, das abgelehnt wurde.
+    """
+
+    def __init__(self, message, schema=None):
+        super().__init__(message)
+        self.schema = schema

@@ -83,13 +83,40 @@ class TestTheTwoFieldsPointAtEachOther(unittest.TestCase):
     def test_a_chosen_company_narrows_the_account_list(self):
         form = self._form()
         self.assertIn('frm.set_query("kefiya_login", function () {', form)
-        self.assertIn("filters: { company: frm.doc.company }", form)
+        self.assertIn("frm.doc.company ? { company: frm.doc.company } : {}",
+                      form)
 
     def test_without_a_company_every_account_is_offered(self):
         """Narrowing by an empty company would offer nothing at all."""
         body = self._form().split('frm.set_query("kefiya_login"')[1][:300]
-        self.assertIn(": {};", body,
+        self.assertIn(": {},", body,
                       "No company means no filter, not an empty list.")
+
+    def test_only_accounts_that_can_send_are_offered(self):
+        """21.12.2026: loans, guarantees and derivatives must not be
+        selectable as the paying account."""
+        body = self._form().split('frm.set_query("kefiya_login"')[1][:300]
+        self.assertIn(
+            'query: "kefiya.utils.account_kind.transfer_source_query"', body)
+        kind = _read("utils", "account_kind.py")
+        query = kind.split("def transfer_source_query(")[1].split(
+            "\ndef ")[0]
+        self.assertIn('"account_kind": ["in", list(TRANSFER_SOURCE_KINDS)]',
+                      query)
+        self.assertIn("frappe.get_list(", query)
+
+    def test_the_server_refuses_another_payer_too(self):
+        source = _read(*(DOCTYPE + ("kefiya_transfer.py",)))
+        validate = source.split("    def validate(self):")[1][:800]
+        self.assertIn("account_kind.can_send_transfers(self.kefiya_login)",
+                      validate)
+        self.assertIn("frappe.throw(", validate)
+
+    def test_a_split_never_lands_on_a_loan(self):
+        source = _read("utils", "limit_way_out.py")
+        accounts = source.split("def _accounts(")[1].split("\ndef ")[0]
+        self.assertIn("account_kind.can_send_transfers(login.name)",
+                      accounts)
 
     def test_a_chosen_account_sets_the_company(self):
         form = self._form()

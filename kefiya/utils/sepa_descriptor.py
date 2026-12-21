@@ -42,6 +42,23 @@ PAIN_001_09 = "pain.001.001.09"
 #: oder keinen eigenen nennt.
 URN_PAIN_001_09 = "urn:iso:std:iso:20022:tech:xsd:pain.001.001.09"
 
+#: Die deutsche (DK-)Auspraegung von pain.001.001.03: derselbe Aufbau, ein
+#: anderer Namensraum. Die comdirect nennt fuer Ueberweisungen nur diese
+#: (HISPAS, 20.12.2026) und lehnte .001.03 mit "9210 Sepa-Format nicht mehr
+#: gueltig", .001.09 mit "9050 / 9110 Technischer Fehler" ab (21.12.2026).
+#: Ein anderes FinTS-Programm hat eine Ueberweisung an die comdirect in
+#: genau dieser Form erfolgreich ausgefuehrt (November 2026).
+PAIN_001_003_03 = "pain.001.003.03"
+URN_PAIN_001_003_03 = "urn:iso:std:iso:20022:tech:xsd:pain.001.003.03"
+
+#: In dieser Reihenfolge, wenn die Bank mehrere nennt -- die Reihenfolge,
+#: die bisher galt, und die DK-Auspraegung erst, wo die Bank sonst nichts
+#: nennt.
+PREFERENCE = (PAIN_001_03, PAIN_001_09, PAIN_001_003_03)
+
+#: Was gebaut wird, wenn die Bank gar nichts nennt, das kefiya bauen kann.
+FALLBACK = (PAIN_001_03, PAIN_001_09)
+
 
 #: Auftragsarten, fuer die eine Bank ein Schema getrennt fuehren kann. Die
 #: comdirect nahm pain.001.001.03 fuer die normale Ueberweisung noch an
@@ -99,33 +116,58 @@ def schema_for(supported, refused=()):
     was die Bank will, und es bleibt beim bisherigen Schema -- die Bank sagt
     es dann selbst.
 
-    Hat die Bank ein Schema fuer diese Auftragsart schon einmal mit "Sepa-
-    Format nicht mehr gueltig" abgelehnt (``refused``), gilt ihr Wort vor
-    ihrer Liste: die Liste der comdirect nennt nur pain.001.003.03, das es
-    seit Jahren nicht mehr gibt. Dann das andere Schema -- es sei denn, auch
-    das wurde abgelehnt; dann bleibt es bei der Liste.
+    Nennt die Bank keines der beiden, aber die deutsche Auspraegung
+    pain.001.003.03, dann diese -- so die comdirect: .001.03 lehnte sie mit
+    9210 ab, .001.09 mit "9110 Technischer Fehler" (21.12.2026).
+
+    Was die Bank fuer diese Auftragsart schon einmal abgelehnt hat
+    (``refused``), kommt nicht mehr in Frage, auch wenn ihre Liste es nennt.
+    Bleibt aus der Liste nichts, dann .001.03, sonst .001.09.
 
     :param supported: was die Bank in HISPAS (oder HIIPZS) nennt
     :param refused: die Schemata, die die Bank fuer diese Auftragsart
         abgelehnt hat
-    :return: PAIN_001_03 oder PAIN_001_09
+    :return: eines aus PREFERENCE
     """
     refused = set(refused or ())
-    if PAIN_001_03 in refused and PAIN_001_09 not in refused:
-        return PAIN_001_09
-    if PAIN_001_09 in refused and PAIN_001_03 not in refused:
-        return PAIN_001_03
     names = [str(s) for s in (supported or ()) if s]
-    if not names or any(PAIN_001_03 in name for name in names):
-        return PAIN_001_03
-    if any(PAIN_001_09 in name for name in names):
-        return PAIN_001_09
+    for schema in PREFERENCE:
+        if schema not in refused and any(schema in name for name in names):
+            return schema
+    for schema in FALLBACK:
+        if schema not in refused:
+            return schema
     return PAIN_001_03
 
 
 def default_for(schema):
     """Der ISO-Name eines Schemas, wenn die Bank keinen eigenen nennt."""
-    return URN_PAIN_001_09 if schema == PAIN_001_09 else DEFAULT_PAIN_001
+    if schema == PAIN_001_09:
+        return URN_PAIN_001_09
+    if schema == PAIN_001_003_03:
+        return URN_PAIN_001_003_03
+    return DEFAULT_PAIN_001
+
+
+def next_after(refused, supported=()):
+    """Das Schema fuer den naechsten Versuch, oder None, wenn keines bleibt.
+
+    Fuer den zweiten Versuch im selben Senden: nur ein Schema, das noch
+    nicht abgelehnt wurde.
+    """
+    refused = set(refused or ())
+    schema = schema_for(supported, refused)
+    return None if schema in refused else schema
+
+
+def as_dk(xml):
+    """Eine pain.001.001.03 als pain.001.003.03: nur der Namensraum.
+
+    Der Aufbau ist derselbe; sepaxml baut die DK-Auspraegung nicht selbst.
+    """
+    if not xml:
+        return xml
+    return xml.replace(DEFAULT_PAIN_001, URN_PAIN_001_003_03)
 
 
 def choose(supported, schema="pain.001.001.03", default=DEFAULT_PAIN_001):

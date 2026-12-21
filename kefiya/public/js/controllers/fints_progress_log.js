@@ -110,10 +110,25 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 		});
 		this.$bar.css("width", this.percent + "%");
 		this.$log.scrollTop(this.$log[0].scrollHeight);
+		this.show_state();
+	},
+
+	/**
+	 * The line above the log names the state, never a message: the message
+	 * is in the log below, and a long one -- a bank's refusal -- stood twice
+	 * in the window (21.12.2026).
+	 */
+	show_state: function () {
 		const last = this.entries[this.entries.length - 1];
-		this.$status.text(
-			this.finished ? __("Finished.") : (last ? last.message : __("Starting..."))
-		);
+		let state = __("Starting...");
+		if (this.finished) {
+			state = __("Finished.");
+		} else if (last && last.isError) {
+			state = __("Stopped with an error -- see below.");
+		} else if (last) {
+			state = __("In progress...");
+		}
+		this.$status.text(state);
 	},
 
 	/** Start a new session log (call before kicking off a fresh run). */
@@ -167,12 +182,7 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 			this.$log.append($("<div>").text(`${entry.stamp}  ${entry.message}`));
 			this.$log.scrollTop(this.$log[0].scrollHeight);
 		}
-		if (message) {
-			this.$status.text(message);
-		}
-		if (this.finished) {
-			this.$status.text(__("Finished."));
-		}
+		this.show_state();
 	},
 
 	/** Record a failure without closing the window -- the log is the point. */
@@ -186,7 +196,7 @@ if (!kefiya.progress.prompt) kefiya.progress = {
 				.text(`${entry.stamp}  ${entry.message}`)
 		);
 		this.$log.scrollTop(this.$log[0].scrollHeight);
-		this.$status.text(message);
+		this.show_state();
 	},
 
 	/**

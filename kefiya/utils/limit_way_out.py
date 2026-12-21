@@ -47,6 +47,7 @@ import frappe
 from frappe import _
 from frappe.utils import nowdate
 
+from kefiya.utils import account_kind
 from kefiya.utils import limit_split_plan as plan
 from kefiya.utils import order_split
 # Called by its own name, so the permission check in it is seen as this
@@ -68,6 +69,9 @@ def _accounts(doc):
                                 fields=["name", "bank_account"],
                                 order_by="name", limit_page_length=500):
         if not login.bank_account:
+            continue
+        # A loan or a guarantee holds no money to split a payment onto.
+        if not account_kind.can_send_transfers(login.name):
             continue
         if frappe.db.get_value("Bank Account", login.bank_account,
                                "company") != doc.company:

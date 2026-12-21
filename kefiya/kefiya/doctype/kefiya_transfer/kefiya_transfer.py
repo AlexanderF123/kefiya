@@ -26,6 +26,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import cint, flt, getdate, now_datetime
 
+from kefiya.utils import account_kind
 from kefiya.utils import four_eyes
 from kefiya.utils import own_transfer
 from kefiya.utils import pain_dk
@@ -72,6 +73,15 @@ class KefiyaTransfer(Document):
     def validate(self):
         if not self.items:
             frappe.throw(_("Add at least one payment."))
+        # The dropdown offers only accounts that can send; an import or a
+        # script does not go through the dropdown.
+        if self.kefiya_login \
+                and not account_kind.can_send_transfers(self.kefiya_login):
+            frappe.throw(_(
+                "{0} is a {1} account. A transfer can only be sent from a"
+                " current or savings account."
+            ).format(self.kefiya_login,
+                     _(account_kind.kind_of(self.kefiya_login))))
 
         total = 0
         # Was an den Texten geaendert wurde, fuer eine Meldung nach
@@ -556,10 +566,13 @@ def build_pain001_for(docs, schema=sepa_descriptor.PAIN_001_03):
     # clean=False keeps the text exactly as entered, so the XSD validation
     # below is what catches out-of-spec characters instead of silently
     # rewriting a recipient name.
-    if schema not in (sepa_descriptor.PAIN_001_03,
-                      sepa_descriptor.PAIN_001_09):
+    if schema not in sepa_descriptor.PREFERENCE:
         frappe.throw(_("Unsupported SEPA schema: {0}").format(schema))
-    sepa = SepaTransfer(config, schema=schema, clean=False)
+    # The German pain.001.003.03 is pain.001.001.03 under another namespace;
+    # sepaxml builds and checks the ISO one, the namespace follows below.
+    built_as = sepa_descriptor.PAIN_001_03 \
+        if schema == sepa_descriptor.PAIN_001_003_03 else schema
+    sepa = SepaTransfer(config, schema=built_as, clean=False)
 
     control_sum = 0
     # Was unterwegs an den Texten geaendert wurde, fuer die
@@ -660,4 +673,6 @@ def build_pain001_for(docs, schema=sepa_descriptor.PAIN_001_03):
     # four times running. The file is accepted on arrival and processed at
     # execution, and execution is where the German schema applies.
     xml = pain_dk.debtor_agent_not_provided(xml)
+    if schema == sepa_descriptor.PAIN_001_003_03:
+        xml = sepa_descriptor.as_dk(xml)
     return xml, control_sum / 100.0, len(rows)

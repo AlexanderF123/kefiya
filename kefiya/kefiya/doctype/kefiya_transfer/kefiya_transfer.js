@@ -25,10 +25,13 @@ frappe.ui.form.on("Kefiya Transfer", {
 		// one chosen, only its own accounts are offered. Without one, all of
 		// them are -- picking the account is the other way round, and it sets
 		// the company itself.
+		// And only accounts that can send a transfer: no loans, guarantees,
+		// shares or securities accounts (account_kind.transfer_source_query).
 		frm.set_query("kefiya_login", function () {
-			return frm.doc.company
-				? { filters: { company: frm.doc.company } }
-				: {};
+			return {
+				query: "kefiya.utils.account_kind.transfer_source_query",
+				filters: frm.doc.company ? { company: frm.doc.company } : {},
+			};
 		});
 
 		// Only the company's own accounts are offered, and never the one the
