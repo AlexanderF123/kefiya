@@ -50,9 +50,15 @@ class FormatRefused(Exception):
     sendet der Aufrufer im selben Vorgang einmal im naechsten Format -- so
     gewollt am 21.12.2026: "wenn ein Uebertragungsfehler auftritt, der
     behebbar ist, behebe ihn immer gleich". Der Text ist die Meldung, die
-    sonst gezeigt worden waere; ``schema`` das Format, das abgelehnt wurde.
+    sonst gezeigt worden waere; ``named``, ob die Bank das Format selbst
+    genannt hat ("Sepa-Format nicht mehr gueltig") -- nur dann wird es als
+    abgelehnt gemerkt. ``schema``: das gesendete Format, ``listed``: was die
+    Bank fuer diese Auftragsart nennt -- damit der Aufrufer weiss, ob noch
+    eines bleibt.
     """
 
-    def __init__(self, message, schema=None):
+    def __init__(self, message, named=False, schema=None, listed=()):
         super().__init__(message)
+        self.named = bool(named)
         self.schema = schema
+        self.listed = list(listed or ())

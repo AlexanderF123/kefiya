@@ -1192,7 +1192,6 @@ Securities account,Depot
 Fund account,Fondsdepot
 Building society,Bausparvertrag
 Insurance,Versicherung
-"The bank no longer accepts the SEPA format {0} for this kind of order. kefiya has noted that: when you send the order again, it is built in {1}. Nothing was sent again automatically.","Die Bank nimmt das SEPA-Format {0} für diese Auftragsart nicht mehr an. kefiya hat sich das gemerkt: Wenn Sie den Auftrag erneut senden, wird er in {1} erstellt. Es wurde nichts automatisch erneut gesendet."
 Create missing accounts,Fehlende Konten anlegen
 Will be created,Wird angelegt
 Already has a login,Hat schon einen Bankzugang
