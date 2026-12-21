@@ -141,8 +141,10 @@ def transfer_source_query(doctype: str, txt: str, searchfield: str,
     werden, nur von Zahlungskonten, andere darf man gar nicht auswaehlen
     koennen" (21.12.2026). The kinds are TRANSFER_SOURCE_KINDS, the same
     the outbox and the server check use -- not a second list in the form.
-    get_list, so an access the user may not read is not offered either.
+    get_list, so an access the user may not read is not offered either --
+    and nobody without read on Kefiya Login gets an answer at all.
     """
+    frappe.has_permission("Kefiya Login", "read", throw=True)
     conditions = {"account_kind": ["in", list(TRANSFER_SOURCE_KINDS)]}
     company = (filters or {}).get("company")
     if company:
