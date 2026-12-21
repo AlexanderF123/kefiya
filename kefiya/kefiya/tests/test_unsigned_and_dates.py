@@ -102,7 +102,8 @@ class TestTheBankIsAskedBeforeAnythingIsConcluded(unittest.TestCase):
     def test_a_refusal_stops_the_send_with_the_banks_words(self):
         body = self._asking()
         self.assertIn("fints_response.refused(verdict)", body)
-        refusal = body.split("fints_response.refused(verdict)")[1]
+        refusal = body.split("if not fints_response.refused(verdict):\n"
+                             "            return verdict")[1]
         self.assertIn("frappe.throw", refusal)
         self.assertIn("fints_response.as_text(verdict)", refusal)
 

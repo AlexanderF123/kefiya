@@ -142,8 +142,16 @@ frappe.provide("kefiya");
         report(__("Scheduled transfers"), "scheduled_transfers", function () {
             var p = x.scheduled_transfers;
             if (!p) return null;
-            return __("{0} new, {1} unchanged, {2} cancelled",
-                      [p.created || 0, p.updated || 0, p.cancelled || 0]);
+            var txt = __("{0} new, {1} unchanged, {2} cancelled",
+                         [p.created || 0, p.updated || 0, p.cancelled || 0]);
+            // Orders "with the bank" that the bank no longer holds were
+            // cancelled here as well (held_orders_sync).
+            var gone = (p.held_orders && p.held_orders.cancelled) || [];
+            if (gone.length) {
+                txt += " · " + __("order cancelled because the bank no longer holds it: {0}",
+                                  [gone.join(", ")]);
+            }
+            return txt;
         });
 
         report(__("Standing orders"), "standing_orders", function () {

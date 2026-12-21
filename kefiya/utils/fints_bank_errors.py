@@ -204,6 +204,69 @@ def log_bank_traffic_on_error(client, title):
         response_hooks.remove(keep_http_error)
 
 
+class _Traffic(object):
+    """What recording_bank_traffic kept: fints' lines and HTTP errors."""
+
+    def __init__(self, recorder, http_errors):
+        self.recorder = recorder
+        self.http_errors = http_errors
+
+    def write(self, title, head=""):
+        """Into the Error Log, whole. Never raises -- it reports a failure."""
+        try:
+            return frappe.log_error(
+                title=title,
+                message="\n\n".join(
+                    [part for part in [head] if part]
+                    + self.http_errors + self.recorder.messages
+                    or ["(nothing recorded)"]),
+            ).name
+        except Exception:
+            return None
+
+
+@contextlib.contextmanager
+def recording_bank_traffic(client):
+    """Record the bank traffic of a block; the caller decides whether to write.
+
+    log_bank_traffic_on_error writes only when the block raises. Sending an
+    order ends badly without raising, too -- a release the bank turned down,
+    a refusal answered as "no signature" -- and then nothing was there to
+    read, and every cause had to be rebuilt by trying again: "schreibe immer
+    alles mit, damit wir das nicht hundertmal nachbauen muessen"
+    (21.12.2026). fints masks PIN and TAN in what it logs.
+
+    Never stops the block it wraps: without the client's session the block
+    runs unrecorded.
+    """
+    recorder = _BankTrafficRecorder()
+    http_errors = []
+
+    def keep_http_error(response, *args, **kwargs):
+        if not response.ok:
+            http_errors.append("HTTP {0} from {1}:\n{2}".format(
+                response.status_code, response.url, response.text[:5000]))
+
+    try:
+        hooks = client.connection.session.hooks["response"]
+        hooks.append(keep_http_error)
+    except Exception:
+        hooks = None
+    try:
+        with _fints_debug_logging() as fints_logger:
+            fints_logger.addHandler(recorder)
+            try:
+                yield _Traffic(recorder, http_errors)
+            finally:
+                fints_logger.removeHandler(recorder)
+    finally:
+        if hooks is not None:
+            try:
+                hooks.remove(keep_http_error)
+            except ValueError:
+                pass
+
+
 def bank_refusal_message(intro, error_log, extra_hints=None):
     """The bank's 9xxx reasons, what the user can do about them and a link to the Error Log.
 

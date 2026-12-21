@@ -556,10 +556,13 @@ def build_pain001_for(docs, schema=sepa_descriptor.PAIN_001_03):
     # clean=False keeps the text exactly as entered, so the XSD validation
     # below is what catches out-of-spec characters instead of silently
     # rewriting a recipient name.
-    if schema not in (sepa_descriptor.PAIN_001_03,
-                      sepa_descriptor.PAIN_001_09):
+    if schema not in sepa_descriptor.PREFERENCE:
         frappe.throw(_("Unsupported SEPA schema: {0}").format(schema))
-    sepa = SepaTransfer(config, schema=schema, clean=False)
+    # The German pain.001.003.03 is pain.001.001.03 under another namespace;
+    # sepaxml builds and checks the ISO one, the namespace follows below.
+    built_as = sepa_descriptor.PAIN_001_03 \
+        if schema == sepa_descriptor.PAIN_001_003_03 else schema
+    sepa = SepaTransfer(config, schema=built_as, clean=False)
 
     control_sum = 0
     # Was unterwegs an den Texten geaendert wurde, fuer die
@@ -660,4 +663,6 @@ def build_pain001_for(docs, schema=sepa_descriptor.PAIN_001_03):
     # four times running. The file is accepted on arrival and processed at
     # execution, and execution is where the German schema applies.
     xml = pain_dk.debtor_agent_not_provided(xml)
+    if schema == sepa_descriptor.PAIN_001_003_03:
+        xml = sepa_descriptor.as_dk(xml)
     return xml, control_sum / 100.0, len(rows)

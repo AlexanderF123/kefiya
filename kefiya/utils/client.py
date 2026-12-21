@@ -1199,6 +1199,12 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
             kefiya_login, norm["items"],
             payment_kinds=(scheduled_transfers.KIND,))
         result["skipped"] = norm["skipped"]
+        # The bank's list decides what is still "Scheduled at Bank": an
+        # order deleted there is cancelled here. Only reached when the list
+        # was actually read -- a refusal raises before this line.
+        from kefiya.utils import held_orders_sync
+        result["held_orders"] = held_orders_sync.apply(
+            kefiya_login, norm["items"])
         return result
 
     summary["scheduled_transfers"] = _optional_fetch(
@@ -1545,15 +1551,19 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
     interactive = {"docname": user_scope, "enabled": True}
     try:
         controller = FinTSController(doc.kefiya_login, interactive)
-        result = controller.submit_sepa_transfer(
-            pain_xml,
-            instant_payment=cint(doc.instant_payment),
-            payment_reference=transfer_name,
-            multiple=count > 1,
-            control_sum=control_sum if count > 1 else None,
-            scheduled=scheduled,
-            rebuild_pain=lambda schema: doc.build_pain001(schema=schema)[0],
-        )
+        result = _submit_fixing_the_format(
+            controller, doc.kefiya_login, interactive,
+            lambda ctl, retry: ctl.submit_sepa_transfer(
+                pain_xml,
+                instant_payment=cint(doc.instant_payment),
+                payment_reference=transfer_name,
+                multiple=count > 1,
+                control_sum=control_sum if count > 1 else None,
+                scheduled=scheduled,
+                rebuild_pain=lambda schema: doc.build_pain001(
+                    schema=schema)[0],
+                format_retry=retry,
+            ))
     except Exception as exc:
         # Release the lock so the user can retry deliberately; the audit log
         # and the bank statement remain the source of truth.
@@ -1574,6 +1584,59 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
         doc.db_set("vop_pending", 1)
         _parked_is_not_failed(doc)
     return result
+
+
+def _submit_fixing_the_format(controller, kefiya_login, interactive, submit):
+    """Send; if the bank refuses the SEPA format, send once more in the next.
+
+    The refusal ("9210 Sepa-Format nicht mehr gueltig") comes before anything
+    is executed: the bank did not read the file. The refused format is kept
+    (_remember_refused_schema), so a fresh controller builds the order in
+    the next one. Once only -- the second attempt ends like any other send,
+    a refusal included. The TAN, where the bank asks one, is the user's as
+    always. On 21.12.2026 the user had to send twice and then pay in the
+    online banking; the rule since: a fixable transmission error is fixed
+    at once.
+
+    Both attempts are recorded: whatever ends one of them other than a TAN
+    request leaves the whole bank traffic in the Error Log (_recorded).
+
+    :param submit: callable(controller, format_retry) -> result
+    """
+    from kefiya.utils.fints_controller import FinTSController
+    from kefiya.utils.fints_errors import FormatRefused
+
+    try:
+        return _recorded(controller, kefiya_login,
+                         lambda: submit(controller, True))
+    except FormatRefused:
+        second = FinTSController(kefiya_login, interactive)
+        return _recorded(second, kefiya_login,
+                         lambda: submit(second, False))
+
+
+def _recorded(controller, kefiya_login, send):
+    """Run a send with the bank traffic recorded; write it if the send fails.
+
+    "Schreibe immer alles mit, damit wir das nicht hundertmal nachbauen
+    muessen" (21.12.2026): on 20. and 21.12. the cause of three refusals
+    could only be guessed, because the traffic of a send was never kept.
+    A TAN request is no failure and is not written. fints masks PIN and TAN.
+    """
+    from kefiya.utils.fints_bank_errors import recording_bank_traffic
+    from kefiya.utils.fints_errors import TanInteractionRequired
+
+    with recording_bank_traffic(
+            getattr(controller, "fints_connection", None)) as traffic:
+        try:
+            return send()
+        except TanInteractionRequired:
+            raise
+        except Exception as exc:
+            traffic.write(
+                "Kefiya: transfer not sent -- the bank traffic",
+                head="login={0}\n{1}".format(kefiya_login, exc))
+            raise
 
 
 def _mark_sent(docs, result, scheduled):
@@ -2359,16 +2422,19 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
     controller = None
     try:
         controller = FinTSController(kefiya_login, interactive)
-        result = controller.submit_sepa_transfer(
-            pain_xml,
-            instant_payment=cint(docs[0].instant_payment),
-            payment_reference=",".join(transfer_names)[:140],
-            multiple=count > 1,
-            control_sum=control_sum if count > 1 else None,
-            scheduled=scheduled,
-            rebuild_pain=lambda schema: build_pain001_for(
-                docs, schema=schema)[0],
-        )
+        result = _submit_fixing_the_format(
+            controller, kefiya_login, interactive,
+            lambda ctl, retry: ctl.submit_sepa_transfer(
+                pain_xml,
+                instant_payment=cint(docs[0].instant_payment),
+                payment_reference=",".join(transfer_names)[:140],
+                multiple=count > 1,
+                control_sum=control_sum if count > 1 else None,
+                scheduled=scheduled,
+                rebuild_pain=lambda schema: build_pain001_for(
+                    docs, schema=schema)[0],
+                format_retry=retry,
+            ))
     except Exception as exc:
         for key in lock_keys:
             frappe.cache().delete_value(key)

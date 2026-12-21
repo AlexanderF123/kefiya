@@ -92,10 +92,10 @@ class TestDerControllerBautNeu(unittest.TestCase):
     def test_beide_sendewege_bauen_neu(self):
         client = _read("utils", "client.py")
         self.assertIn(
-            "rebuild_pain=lambda schema: doc.build_pain001(schema=schema)[0]",
-            client)
+            "rebuild_pain=lambda schema: doc.build_pain001(\n"
+            "                    schema=schema)[0]", client)
         self.assertIn("rebuild_pain=lambda schema: build_pain001_for(\n"
-                      "                docs, schema=schema)[0]", client)
+                      "                    docs, schema=schema)[0]", client)
 
 
 try:
@@ -135,3 +135,29 @@ class TestDie09IstGueltig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipIf(SepaTransfer is None, "sepaxml/lxml not installed")
+class TestDieDkAuspraegung(unittest.TestCase):
+    """pain.001.003.03 fuer die comdirect: die .03 von sepaxml, gegen ihr
+    Schema geprueft, nur mit dem Namensraum der DK."""
+
+    def test_gebaut_geprueft_umbenannt(self):
+        import datetime
+
+        from kefiya.utils import pain_dk, sepa_descriptor
+
+        sepa = SepaTransfer({"name": "Example GmbH", "currency": "EUR",
+                             "IBAN": "DE89370400440532013000",
+                             "batch": False},
+                            schema="pain.001.001.03", clean=False)
+        sepa.add_payment({"name": "Empfaenger", "IBAN":
+                          "DE02120300000000202051", "amount": 100,
+                          "description": "Test",
+                          "execution_date": datetime.date(1999, 1, 1),
+                          "endtoend_id": "E2E-1"})
+        xml = sepa.export(validate=True).decode("utf-8")
+        xml = sepa_descriptor.as_dk(pain_dk.debtor_agent_not_provided(xml))
+        self.assertIn(sepa_descriptor.URN_PAIN_001_003_03, xml)
+        self.assertNotIn(sepa_descriptor.DEFAULT_PAIN_001, xml)
+        etree.fromstring(xml.encode("utf-8"))
