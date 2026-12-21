@@ -125,6 +125,44 @@ def counts_towards_liquidity(kefiya_login):
     return kind_of(kefiya_login) in PAYMENT_KINDS
 
 
+def follow_the_bank(blz, fints_login, listed):
+    """Set the kind of every login of this access to what the bank says.
+
+    ``listed`` is the bank's full account list (upd_accounts.listed_accounts).
+    Each login is matched to its entry by IBAN or by the number in it; where
+    the bank's type is certain, the login takes the kind it names -- except
+    a guarantee or shares, which only a person can tell. Without touching the
+    modified stamp. Never raises: it runs on a read.
+
+    :return: {login: new kind} of what changed
+    """
+    from kefiya.utils import upd_accounts
+
+    changed = {}
+    try:
+        if not (blz and fints_login and listed):
+            return changed
+        logins = frappe.get_all(
+            "Kefiya Login", filters={"blz": blz, "fints_login": fints_login},
+            fields=["name", "account_iban", "account_kind"],
+            limit_page_length=0)
+        for login in logins:
+            entry = upd_accounts.find(listed, login.account_iban)
+            if not entry:
+                continue
+            kind = upd_accounts.login_kind_from_bank(
+                entry.get("account_type"), login.account_kind)
+            if kind:
+                frappe.db.set_value("Kefiya Login", login.name,
+                                    "account_kind", kind,
+                                    update_modified=False)
+                changed[login.name] = kind
+    except Exception:
+        frappe.log_error(title="Kefiya: account kinds from the bank's list",
+                         message=frappe.get_traceback())
+    return changed
+
+
 def can_send_transfers(kefiya_login):
     """May a SEPA transfer start from this account?
 

@@ -408,3 +408,38 @@ class TestTheFetchGoesOn(unittest.TestCase):
         self.assertLess(body.index("frappe.db.rollback()"),
                         body.index("frappe.delete_doc("))
         self.assertIn('"docstatus") == 0', body)
+
+
+class TestTheKindFollowsTheBank(unittest.TestCase):
+    """20. and 21.12.2026: nineteen kinds corrected by hand, each to what
+    the bank's list said. Now the bank's type decides where it is certain."""
+
+    def test_certain_types(self):
+        cases = [(1, "Current Account"), (10, "Savings"), (20, "Savings"),
+                 (30, "Securities Account"), (40, "Loan"),
+                 (42, "Loan"), (50, "Credit Card")]
+        for bank_type, kind in cases:
+            self.assertEqual(upd_accounts.login_kind_from_bank(
+                bank_type, "Current Account" if kind != "Current Account"
+                else "Loan"), kind, bank_type)
+
+    def test_unsure_types_change_nothing(self):
+        for bank_type in (0, 70, 80, 90, None, "x"):
+            self.assertIsNone(upd_accounts.login_kind_from_bank(
+                bank_type, "Current Account"), bank_type)
+
+    def test_what_only_a_person_can_tell_stays(self):
+        self.assertIsNone(upd_accounts.login_kind_from_bank(
+            42, "Guarantee / Credit Line"))
+        self.assertIsNone(upd_accounts.login_kind_from_bank(
+            90, "Cooperative Shares"))
+
+    def test_right_already_is_no_change(self):
+        self.assertIsNone(upd_accounts.login_kind_from_bank(40, "Loan"))
+
+    def test_it_runs_on_every_read(self):
+        with open(CONTROLLER, encoding="utf-8") as handle:
+            source = handle.read()
+        keep = source.split("def _keep_listed_accounts(")[1].split(
+            "\n    def ")[0]
+        self.assertIn("account_kind.follow_the_bank(", keep)

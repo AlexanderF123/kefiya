@@ -277,6 +277,47 @@ BANK_ACCOUNT_KIND = {
 }
 
 
+#: Kefiya Login "account_kind" for the bank's own FinTS account type
+#: (HIUPD "Kontoart"), where the type says it without doubt. Not 70-99
+#: (building society, insurance, "other") and not 0 (Sparkassen send it for
+#: giro and overnight accounts alike).
+BANK_TYPE_KIND = (
+    (1, 9, "Current Account"),
+    (10, 29, "Savings"),
+    (30, 39, "Securities Account"),
+    (40, 49, "Loan"),
+    (50, 59, "Credit Card"),
+    (60, 69, "Securities Account"),
+)
+
+#: Kinds only a person can tell: the bank lists a guarantee as a loan (42)
+#: or as "other" (90), and cooperative shares as "other" too. Never
+#: overwritten by the bank's type.
+KEPT_BY_HAND = ("Guarantee / Credit Line", "Cooperative Shares")
+
+
+def login_kind_from_bank(account_type, current):
+    """The kind a login should have by the bank's own word -- or None.
+
+    None where the bank's type says nothing certain, where the login holds
+    a kind only a person can tell, or where it is right already.
+
+    Twice in two days the kinds were corrected by hand (20. and 21.12.2026,
+    nine and ten logins), each time to what the bank's list had said all
+    along: loans kept as current accounts were offered as payers.
+    """
+    try:
+        number = int(account_type)
+    except (TypeError, ValueError):
+        return None
+    if current in KEPT_BY_HAND:
+        return None
+    for low, high, kind in BANK_TYPE_KIND:
+        if low <= number <= high:
+            return kind if kind != current else None
+    return None
+
+
 def to_store(accounts):
     """The listed accounts as JSON text for the login, or None if empty."""
     import json
