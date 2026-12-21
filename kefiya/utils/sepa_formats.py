@@ -122,8 +122,14 @@ class GlobalStore(object):
             return None
 
     def set(self, key, value):
+        """Never raises: noting a format must not turn a send into an
+        error, nor hide the bank's refusal."""
         import frappe
-        frappe.db.set_global(key, value)
+        try:
+            frappe.db.set_global(key, value)
+        except Exception:
+            frappe.log_error(title="Kefiya: SEPA formats could not be kept",
+                             message=frappe.get_traceback())
 
 
 def for_order(bank_code, instant_payment=False, scheduled=False, store=None):

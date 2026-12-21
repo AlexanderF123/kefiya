@@ -1878,16 +1878,11 @@ class FinTSController(TanSession):
                 self.kefiya_login.upd_accounts = stored
         except Exception:
             pass
-        # And the kinds of this access's logins follow the bank's list, once
-        # per access and request (account_kind.follow_the_bank).
-        seen = frappe.flags.get("kefiya_kinds_followed") or set()
-        access = (self.kefiya_login.get("blz"),
-                  self.kefiya_login.get("fints_login"))
-        if access not in seen:
-            seen.add(access)
-            frappe.flags.kefiya_kinds_followed = seen
-            from kefiya.utils import account_kind
-            account_kind.follow_the_bank(access[0], access[1], listed)
+        # And the kinds of this access's logins follow the bank's list.
+        from kefiya.utils import account_kind
+        account_kind.follow_the_bank(self.kefiya_login.get("blz"),
+                                     self.kefiya_login.get("fints_login"),
+                                     listed)
 
     def _log_listed_accounts(self, listed, iban):
         """Write the bank's full account list to the Error Log, masked.

@@ -184,14 +184,14 @@ class TestImSelbenSenden(unittest.TestCase):
         body = self.client.split("def _send_in_a_format_the_bank_takes(")[1]
         body = body.split("\ndef ")[0]
         self.assertIn("sepa_formats.send_in_turn(known, send)", body)
-        self.assertIn("if tried:\n            current[0] = FinTSController(",
-                      body)
+        self.assertIn("ctl = FinTSController(kefiya_login, interactive)"
+                      " if tried", body)
         self.assertIn("_recorded(ctl, kefiya_login,", body)
 
     def test_ohne_weiteres_format_die_meldung(self):
         body = self.client.split("def _send_in_a_format_the_bank_takes(")[1]
         body = body.split("\ndef ")[0]
-        self.assertLess(body.index("_keep_before_the_refusal(known)"),
+        self.assertLess(body.index("frappe.db.commit()"),
                         body.index("frappe.throw(str(refusal)"))
 
     def test_jeder_versuch_wird_mitgeschrieben(self):

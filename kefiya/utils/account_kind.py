@@ -132,7 +132,8 @@ def follow_the_bank(blz, fints_login, listed):
     Each login is matched to its entry by IBAN or by the number in it; where
     the bank's type is certain, the login takes the kind it names -- except
     a guarantee or shares, which only a person can tell. Without touching the
-    modified stamp. Never raises: it runs on a read.
+    modified stamp. Once per access and request: every login of a fetch
+    reads the same list. Never raises: it runs on a read.
 
     :return: {login: new kind} of what changed
     """
@@ -142,6 +143,11 @@ def follow_the_bank(blz, fints_login, listed):
     try:
         if not (blz and fints_login and listed):
             return changed
+        done = frappe.flags.get("kefiya_kinds_followed") or set()
+        if (blz, fints_login) in done:
+            return changed
+        done.add((blz, fints_login))
+        frappe.flags.kefiya_kinds_followed = done
         logins = frappe.get_all(
             "Kefiya Login", filters={"blz": blz, "fints_login": fints_login},
             fields=["name", "account_iban", "account_kind"],

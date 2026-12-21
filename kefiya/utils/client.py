@@ -1615,14 +1615,12 @@ def _send_in_a_format_the_bank_takes(controller, kefiya_login, interactive,
     from kefiya.utils.fints_errors import FormatRefused
 
     known = controller.sepa_formats(instant_payment, scheduled)
-    # A refused order leaves its dialog behind: each further attempt on a
-    # connection of its own.
-    current = [controller]
 
     def send(tried):
-        if tried:
-            current[0] = FinTSController(kefiya_login, interactive)
-        ctl = current[0]
+        # A refused order leaves its dialog behind: each further attempt on
+        # a connection of its own.
+        ctl = FinTSController(kefiya_login, interactive) if tried \
+            else controller
         result = _recorded(ctl, kefiya_login,
                            lambda: submit(ctl, known, tried))
         return result, getattr(ctl, "sepa_schema", None)
@@ -1630,31 +1628,13 @@ def _send_in_a_format_the_bank_takes(controller, kefiya_login, interactive,
     try:
         result = sepa_formats.send_in_turn(known, send)
     except FormatRefused as refusal:
-        _keep_before_the_refusal(known)
-        frappe.throw(str(refusal), title=_("Refused by the bank"))
-    # The order is out: noting the format must not turn that into an error.
-    try:
-        known.save()
-    except Exception:
-        frappe.log_error(title="Kefiya: SEPA formats could not be kept",
-                         message=frappe.get_traceback())
-    return result
-
-
-def _keep_before_the_refusal(known):
-    """Keep what the bank answered, though the refusal rolls the request back.
-
-    Nothing of the order reached the bank: the refusal came before any
-    execution. What is committed with it is the request so far -- texts
-    adjusted for the bank, the connection state -- which a later send wants
-    as well. Never raises.
-    """
-    try:
+        # Kept though the refusal rolls the request back; nothing of the
+        # order reached the bank. save() never raises.
         if known.save():
             frappe.db.commit()  # nosemgrep -- outlives the refusal's rollback
-    except Exception:
-        frappe.log_error(title="Kefiya: SEPA formats could not be kept",
-                         message=frappe.get_traceback())
+        frappe.throw(str(refusal), title=_("Refused by the bank"))
+    known.save()
+    return result
 
 
 def _recorded(controller, kefiya_login, send):
