@@ -323,7 +323,7 @@ class TestTheBankIsAskedNotAssumed(unittest.TestCase):
 
         check = inspect.getsource(FinTSController._refuse_a_refused_order)
         self.assertIn("fints_response.verdict_of(", check)
-        self.assertIn("fints_response.refused(verdict)", check)
+        self.assertIn("fints_response.refusal_of(", check)
         self.assertIn("frappe.throw", check)
         self.assertIn("NOT", check)
 
