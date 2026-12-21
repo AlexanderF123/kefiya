@@ -133,3 +133,37 @@ class TestSendTransferTanLiestDasWort(unittest.TestCase):
         self.assertIn("followup_fetch.note_sent(kefiya_login)", erklaerung)
         # Und der Fall, in dem gar nichts geparkt war: frueher "submitted".
         self.assertIn("nothing was marked as sent", erklaerung)
+
+
+class TestDieBankSagtFreigabeErfolgreich(unittest.TestCase):
+    """21.12.2026: "0900 Freigabe erfolgreich" in einer Antwort ohne
+    TAN-Status -- ausgefuehrt, und kefiya meldete "fehlgeschlagen"."""
+
+    def test_0900_ist_die_freigabe(self):
+        self.assertTrue(release_outcome.released_in_words([
+            ("9050", "Die Nachricht enthaelt Fehler.", None),
+            ("0020", "Ausfuehrungsbestaetigung nach Namensabgleich.", None),
+            ("9390", "Auftrag bereits eingereicht.", None),
+            ("0900", "Freigabe erfolgreich", None)]))
+
+    def test_ohne_0900_bleibt_es_ein_fehlschlag(self):
+        self.assertFalse(release_outcome.released_in_words([
+            ("9050", "Die Nachricht enthaelt Fehler.", None),
+            ("9010", "Der Auftrag wurde nicht ausgefuehrt.", None)]))
+        self.assertFalse(release_outcome.released_in_words([
+            ("9390", "Auftrag bereits eingereicht.", None)]))
+        self.assertFalse(release_outcome.released_in_words(None))
+
+    def test_der_controller_fragt_vor_dem_fehlschlag(self):
+        import os
+
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "..", "utils",
+                               "fints_controller.py"),
+                  encoding="utf-8") as handle:
+            source = handle.read()
+        branch = source.split(
+            "self.release_failure = self.__note_the_failed_release()")[1]
+        branch = branch[:700]
+        self.assertLess(branch.index("release_outcome.released_in_words("),
+                        branch.index("release_outcome.FAILED"))

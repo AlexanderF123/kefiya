@@ -529,8 +529,16 @@ class FinTSController(TanSession):
                         # reads instead, and the log carries the bank's own
                         # sentences, which python-fints' exception replaces with
                         # one about a wrong bank URL.
-                        self.release_outcome = release_outcome.FAILED
                         self.release_failure = self.__note_the_failed_release()
+                        # The bank's own "0900 Freigabe erfolgreich" in that
+                        # answer outranks the library's complaint about its
+                        # shape (release_outcome.released_in_words).
+                        if release_outcome.released_in_words(getattr(
+                                self.fints_connection, "last_answer", None)):
+                            self.release_outcome = release_outcome.RELEASED
+                            self.release_failure = ""
+                        else:
+                            self.release_outcome = release_outcome.FAILED
                     if self.release_outcome != release_outcome.RELEASED:
                         self.release_traffic.write(
                             "Kefiya: release not given -- the bank traffic",

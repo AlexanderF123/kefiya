@@ -49,3 +49,32 @@ def may_mark_sent(outcome):
     ist, ist kein gesendeter Auftrag.
     """
     return outcome == RELEASED
+
+
+#: "Freigabe erfolgreich" -- die Bank sagt es woertlich.
+RELEASE_CONFIRMED = "0900"
+
+
+def released_in_words(lines):
+    """Hat die Bank die Freigabe ausdruecklich bestaetigt?
+
+    Volksbank, 21.12.2026, 12:04: auf die Nachfrage (HKVPA + HKTAN) kam::
+
+        9050 Die Nachricht enthaelt Fehler.
+        0020 Ausfuehrungsbestaetigung nach Namensabgleich erhalten.
+        9390 Auftrag abgelehnt, da dieser Auftrag bereits eingereicht wurde.
+        0900 Freigabe erfolgreich
+
+    python-fints fand darin keinen TAN-Status und warf "No TAN status
+    received"; der Controller meldete "Freigabe fehlgeschlagen", obwohl die
+    Bank den Auftrag ausgefuehrt hatte. Die 0900 ist das Wort der Bank, und
+    es zaehlt mehr als die Form ihrer Antwort. Nur die 0900 -- eine 9390
+    allein sagt "ich habe ihn schon", nicht "er ist freigegeben", und
+    9050/9010 ohne 0900 bleiben, was sie am 03.09.2026 waren: nicht
+    ausgefuehrt.
+
+    :param lines: (code, text, reference) der LETZTEN Antwort
+        (fints_vop_client: last_answer)
+    """
+    return any(str(line[0] or "") == RELEASE_CONFIRMED
+               for line in (lines or ()) if line)
