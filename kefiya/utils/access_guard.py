@@ -24,9 +24,19 @@ the same access:
 
 So the two keep out of each other's way, per access:
 
-* A send leaves a mark on its access (note_send_activity) when it starts and
-  every time the release is asked after. A fetch that finds the mark leaves
-  the access alone (send_activity_on_access) and says so.
+* A send leaves a mark on its access (note_send_activity) just before it
+  contacts the bank and every time the release is asked after, and takes it
+  away when that request ends (clear_send_activity). Between two asks the
+  release is parked on the login; a parked release younger than
+  RELEASE_OPEN_MINUTES holds the access as well (parked_release_on_access).
+  A fetch that finds either leaves the access alone
+  (send_activity_on_access) and says so -- for a release in the banking
+  app, with the login, so the page can show the release and collect it.
+
+Measured on 22.12.2026: the mark was set before the limit and funds checks
+and never taken away. A send the page refused, and one that had long gone
+through, kept every account of the access from being fetched for five
+minutes after -- "Nicht abgerufen", with nothing waiting for anybody.
 * A send that finds a fetch running on its access (fetch_running_on_access)
   does not start; it says to send again when the fetch is done. Nothing has
   gone to the bank at that point.
@@ -44,6 +54,11 @@ from frappe import _
 #: A release in the banking app is asked for up to three minutes
 #: (awaitRelease ceiling) and every ask renews the mark.
 SEND_ACTIVITY_SECONDS = 5 * 60
+
+#: How long a parked release counts as still open. Banks keep a challenge
+#: for minutes; past this the send lock has expired too, and a fetch goes
+#: ahead.
+RELEASE_OPEN_MINUTES = 15
 
 
 def access_of(login):
@@ -88,15 +103,67 @@ def note_send_activity(login):
         pass
 
 
+def clear_send_activity(login):
+    """The send request on this login has ended. Never raises.
+
+    A release it parked holds the access from here (parked_release_on_access).
+    """
+    try:
+        access = access_of(login)
+        if not access:
+            return
+        frappe.cache().delete_value(_activity_key(access))
+    except Exception:
+        pass
+
+
+def parked_release_on_access(login):
+    """The release the bank still waits for on this login's access, or None.
+
+    A challenge parked on any login of the access less than
+    RELEASE_OPEN_MINUTES ago: {"login", "decoupled", "since"}. Never raises;
+    in doubt: none.
+    """
+    try:
+        from frappe.utils import add_to_date, now_datetime
+
+        access = access_of(login)
+        if not access:
+            return None
+        rows = frappe.get_all(
+            "Kefiya Login",
+            filters={"blz": access[0], "fints_login": access[1],
+                     "tan_state_updated": (">=", add_to_date(
+                         now_datetime(), minutes=-RELEASE_OPEN_MINUTES))},
+            fields=["name", "stored_tan_state", "stored_tan_state_decoupled",
+                    "tan_state_updated"],
+            order_by="tan_state_updated desc")
+        for row in rows or ():
+            if row.get("stored_tan_state"):
+                return {"login": row.get("name"),
+                        "decoupled": bool(row.get(
+                            "stored_tan_state_decoupled")),
+                        "since": str(row.get("tan_state_updated") or "")}
+    except Exception:
+        return None
+    return None
+
+
 def send_activity_on_access(login):
-    """Is a send under way on this login's access? In doubt: no."""
+    """Is a send under way on this login's access? In doubt: no.
+
+    Under way: a send request talking to the bank right now, or a release
+    it parked that the bank may still be waiting for.
+    """
     try:
         access = access_of(login)
         if not access:
             return False
-        return frappe.cache().get_value(_activity_key(access)) is not None
+        if frappe.cache().get_value(_activity_key(access)) is not None:
+            return True
     except Exception:
         return False
+    return parked_release_on_access(login) is not None
 
 
 def fetch_running_on_access(login):
@@ -119,13 +186,32 @@ def fetch_running_answer(login):
         " finished.").format(login)}
 
 
-def skipped_for_send():
-    """The fetch summary for an account left alone because of a send."""
-    return {
+def skipped_for_send(login=None):
+    """The fetch summary for an account left alone because of a send.
+
+    Where a release in the banking app is what holds the access, the
+    summary names it (``release_waiting``): the page opens the release box
+    for it, the person confirms, and the order is collected the way the
+    outgoing page collects it.
+    """
+    summary = {
         "transactions": {"status": "skipped"},
         "skipped": True,
         "message": _(
-            "Not fetched -- a transfer on this bank access is waiting for"
-            " its release. Fetch again once it is sent."),
+            "Not fetched -- a transfer on this bank access is being sent."
+            " Fetch again once it is sent."),
         "errors": [],
     }
+    parked = parked_release_on_access(login) if login else None
+    if parked and parked["decoupled"]:
+        summary["release_waiting"] = parked
+        summary["message"] = _(
+            "Not fetched -- a transfer on this bank access is waiting for"
+            " its release in the banking app. Confirm it there; the account"
+            " is fetched once the bank has it.")
+    elif parked:
+        summary["message"] = _(
+            "Not fetched -- a transfer on this bank access is waiting for"
+            " its TAN. Enter it on the outgoing payments page, or fetch"
+            " again in {0} minutes.").format(RELEASE_OPEN_MINUTES)
+    return summary

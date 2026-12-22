@@ -450,11 +450,42 @@ frappe.provide("kefiya");
         x = x || {};
         var t = x.transactions || {};
         var state = "ok";
-        if (x.skipped || t.status === "skipped") state = "skip";
+        if (x.release_waiting) state = "tan";
+        else if (x.skipped || t.status === "skipped") state = "skip";
         else if (x.tan_required || t.status === "tan_required") state = "tan";
         run.tot += (t.new_count || 0);
         record(ln, state, kefiya.fetch_log_lines(x), "", at);
+        if (x.release_waiting) collectRelease(x.release_waiting);
         return state;
+    }
+
+    // A transfer on this access waits for its release in the banking app,
+    // and the access was left alone for it (access_guard). It used to end
+    // there: "Nicht abgerufen", and nothing on screen to release (22.12.2026).
+    // Now the release box opens for it, the way the outgoing page collects a
+    // release -- send_transfer_tan with an empty TAN, nothing sent again --
+    // and once the bank has it, the accounts held back are fetched. Once per
+    // access and run.
+    function collectRelease(waiting) {
+        var login = waiting && waiting.login;
+        if (!login || !run || !kefiya.await_release) return;
+        run.collecting = run.collecting || {};
+        if (run.collecting[login]) return;
+        run.collecting[login] = true;
+        kefiya.await_release({
+            login: login,
+            names: [],
+            done: function (status, message) {
+                if (status === "submitted") {
+                    resumeWanted = true;
+                    maybeResume();
+                } else if (status === "error" && message) {
+                    frappe.msgprint({
+                        title: __("Release in your banking app"),
+                        message: message, indicator: "red" });
+                }
+            }
+        });
     }
 
     function progressLabel(btn, total) {
