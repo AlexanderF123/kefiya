@@ -904,7 +904,7 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
         from kefiya.utils import access_guard
 
         if access_guard.send_activity_on_access(kefiya_login):
-            return access_guard.skipped_for_send()
+            return access_guard.skipped_for_send(kefiya_login)
 
         scope = user_scope or kefiya_login
         summary = {
@@ -1416,7 +1416,6 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
 
     if access_guard.fetch_running_on_access(kefiya_login):
         return access_guard.fetch_running_answer(kefiya_login)
-    access_guard.note_send_activity(kefiya_login)
     if not _claim_send_lock(lock_key):
         return {"status": "error", "message": _(
             "A transfer for this Payment Request is already in progress."
@@ -1426,6 +1425,9 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
     # TAN-capable controller regardless of the import-mode setting.
     from kefiya.utils.fints_controller import FinTSController
     interactive = {"docname": user_scope, "enabled": True}
+    # Marked while this request talks to the bank, and no longer: a release
+    # it parks holds the access from then on (access_guard).
+    access_guard.note_send_activity(kefiya_login)
     try:
         controller = FinTSController(kefiya_login, interactive)
         # What the bank refused before is not sent again; this path cannot
@@ -1439,6 +1441,8 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
         # the audit log + bank statement remain the source of truth.
         frappe.cache().delete_value(lock_key)
         raise
+    finally:
+        access_guard.clear_send_activity(kefiya_login)
     if (result or {}).get("status") == "submitted":
         from kefiya.utils import followup_fetch
 
@@ -1546,12 +1550,14 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
 
     if access_guard.fetch_running_on_access(doc.kefiya_login):
         return access_guard.fetch_running_answer(doc.kefiya_login)
-    access_guard.note_send_activity(doc.kefiya_login)
     if not _claim_send_lock(lock_key):
         return _already_on_its_way(doc.kefiya_login, transfer_name)
 
     from kefiya.utils.fints_controller import FinTSController
     interactive = {"docname": user_scope, "enabled": True}
+    # Marked while this request talks to the bank, and no longer: a release
+    # it parks holds the access from then on (access_guard).
+    access_guard.note_send_activity(doc.kefiya_login)
     try:
         controller = FinTSController(doc.kefiya_login, interactive)
         result = _send_in_a_format_the_bank_takes(
@@ -1580,6 +1586,8 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
             return {"status": "error",
                     "message": _unsupported_schedule_message(doc)}
         raise
+    finally:
+        access_guard.clear_send_activity(doc.kefiya_login)
 
     status = (result or {}).get("status")
     if status == "submitted":
@@ -2341,7 +2349,6 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
 
     if access_guard.fetch_running_on_access(kefiya_login):
         return access_guard.fetch_running_answer(kefiya_login)
-    access_guard.note_send_activity(kefiya_login)
 
     # Several orders leave as ONE collective message, so the transaction the
     # bank has to allow is the collective one -- an account cleared for a
@@ -2434,6 +2441,11 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
     # None until the handshake stands. The TAN branch below reads it as its
     # proof that nothing can have gone to the bank yet.
     controller = None
+    # The access is marked only now, with every refusal behind us, and only
+    # while this request talks to the bank: a send turned away by the checks
+    # above held every account of the access from being fetched for five
+    # minutes (22.12.2026). A release it parks holds the access from then on.
+    access_guard.note_send_activity(kefiya_login)
     try:
         controller = FinTSController(kefiya_login, interactive)
         result = _send_in_a_format_the_bank_takes(
@@ -2491,6 +2503,8 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
                     "refused": refused,
                     "message": _unsupported_schedule_message(docs[0])}
         raise
+    finally:
+        access_guard.clear_send_activity(kefiya_login)
 
     status = (result or {}).get("status")
     if status == "submitted":
@@ -2727,6 +2741,10 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
             message=frappe.get_traceback(),
         )
         return {"status": "error", "message": str(e)}
+    finally:
+        # "Not yet" re-parks the challenge before it is raised, so between
+        # two asks the parked release holds the access (access_guard).
+        access_guard.clear_send_activity(kefiya_login)
 
     # The constructor does not raise when the status query fails: it
     # discards the dead challenge and goes on, which is right for a fetch and
