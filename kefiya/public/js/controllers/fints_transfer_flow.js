@@ -74,6 +74,14 @@ function kefiya_handle_transfer_response(frm, msg) {
         }
     } else if (msg.status === "vop_mismatch") {
         kefiya_prompt_vop_release(frm, msg.docname, msg.vop_result);
+    } else if (msg.outcome_unknown) {
+        // The bank may have executed it already: only a person who looked
+        // can say that it did not.
+        frappe.confirm(frappe.utils.escape_html(msg.message || "") + "<br><br><b>"
+            + __("I looked in the online banking: the bank did NOT execute it. Send again?")
+            + "</b>", function () {
+                kefiya_send_transfer(frm, true);
+            });
     } else if (msg.not_due_yet) {
         // Kept here for a later day: offered to pay it today instead of
         // naming the field to change by hand.
@@ -100,11 +108,12 @@ function kefiya_handle_transfer_response(frm, msg) {
  * the session window like every other outcome, not in Frappe's error box on
  * top of it.
  */
-function kefiya_send_transfer(frm) {
+function kefiya_send_transfer(frm, checked) {
     frappe.call({
         method: "kefiya.utils.client.submit_kefiya_transfer",
         args: { transfer_name: frm.doc.name,
-                user_scope: frm.docname, confirmed: 1 },
+                user_scope: frm.docname, confirmed: 1,
+                checked_at_bank: checked ? 1 : 0 },
         freeze: true,
         freeze_message: __("Sending to bank..."),
         silent: true,

@@ -632,6 +632,68 @@ def _already_on_its_way(kefiya_login, transfer_name):
     ).format(transfer_name)}
 
 
+def _release_in_the_way(kefiya_login, transfer_names):
+    """The answer to a send while a release on its access is still open.
+
+    None when nothing waits. For one of these orders, still locked by the
+    send that asked for the release, it is that release again; for any other
+    order the send has to wait (access_guard.order_waiting_answer).
+    """
+    from kefiya.utils import access_guard
+
+    waiting = access_guard.order_waiting_answer(kefiya_login)
+    if not waiting:
+        return None
+    cache = frappe.cache()
+    for name in transfer_names:
+        if cache.get(cache.make_key("kefiya_transfer_doc:" + name)):
+            return _already_on_its_way(kefiya_login, name)
+    return waiting
+
+
+def _ask_after_unclear_release(docs, checked_at_bank):
+    """Stop a second send of an order the bank may have executed.
+
+    22.12.2026: the release of an instant transfer was lost with its dialog,
+    and nine minutes later the order was sent again. Whether the first one
+    was executed was not known to anybody at that moment. Now the order
+    remembers it, and the person sending says that they looked.
+    """
+    from frappe.utils import cint, format_datetime
+
+    unclear = [doc for doc in docs if doc.get("release_unclear_since")]
+    if not unclear:
+        return None
+    if cint(checked_at_bank):
+        for doc in unclear:
+            doc.add_comment("Info", _(
+                "Cleared for sending again. What became of the release"
+                " requested on {0} was not known; {1} confirmed that the bank"
+                " did not execute it.").format(
+                    format_datetime(doc.release_unclear_since),
+                    frappe.session.user))
+        return None
+    return {"status": "error", "outcome_unknown": True,
+            "names": [doc.name for doc in unclear],
+            "message": _(
+                "{0}: a release was already requested for this on {1}, and"
+                " what the bank did with it is not known. It may have been"
+                " executed. Nothing was sent now. Look in your online"
+                " banking first."
+            ).format(", ".join(doc.name for doc in unclear),
+                     format_datetime(unclear[0].release_unclear_since))}
+
+
+def _note_unclear_release(names, unclear=True):
+    """Remember on the orders that a release is open -- or that it is not."""
+    from frappe.utils import now_datetime
+
+    for name in names:
+        frappe.db.set_value(
+            "Kefiya Transfer", name, "release_unclear_since",
+            now_datetime() if unclear else None, update_modified=False)
+
+
 def _claim_send_lock(lock_key, seconds=600):
     """Claim a send lock atomically, or report that someone else holds it.
 
@@ -1421,6 +1483,9 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
 
     if access_guard.fetch_running_on_access(kefiya_login):
         return access_guard.fetch_running_answer(kefiya_login)
+    waiting = access_guard.order_waiting_answer(kefiya_login)
+    if waiting:
+        return waiting
     if not _claim_send_lock(lock_key):
         return {"status": "error", "message": _(
             "A transfer for this Payment Request is already in progress."
@@ -1457,7 +1522,8 @@ def submit_payment_request_via_fints(payment_request_name: str, user_scope: str,
 
 @frappe.whitelist()
 def submit_kefiya_transfer(transfer_name: str, user_scope: str,
-                           confirmed: int | str | bool = 0):
+                           confirmed: int | str | bool = 0,
+                           checked_at_bank: int | str | bool = 0):
     """Send an approved Kefiya Transfer to the bank.
 
     One payment goes out as a single transfer (HKCCS, or HKIPZ when instant),
@@ -1513,6 +1579,15 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
             " today; to let the bank hold it, untick \"Manage the due date"
             " ourselves\"."
         ).format(transfer_name, frappe.utils.formatdate(_due_day(doc)))}
+
+    # An order whose release is still open: this one again, or another one
+    # on the same access that a new send would take down with it.
+    waiting = _release_in_the_way(doc.kefiya_login, [transfer_name])
+    if waiting:
+        return waiting
+    unclear = _ask_after_unclear_release([doc], checked_at_bank)
+    if unclear:
+        return unclear
 
     _due_dated_goes_today([doc])
     scheduled = _bank_holds_the_date(doc)
@@ -1597,6 +1672,10 @@ def submit_kefiya_transfer(transfer_name: str, user_scope: str,
     status = (result or {}).get("status")
     if status == "submitted":
         _mark_sent([doc], result, scheduled)
+    elif status == "tan_required" and result.get("decoupled"):
+        # From here the person can release it in the app, whatever becomes
+        # of our own question afterwards.
+        _note_unclear_release([transfer_name])
     elif status == "vop_mismatch":
         doc.db_set("vop_pending", 1)
         _parked_is_not_failed(doc)
@@ -1697,6 +1776,8 @@ def _mark_sent(docs, result, scheduled):
         # with a typed TAN after the payee check kept "payee check open".
         if doc.get("vop_pending"):
             doc.db_set("vop_pending", 0)
+        if doc.get("release_unclear_since"):
+            doc.db_set("release_unclear_since", None)
 
     # Money that left now shows up in the bookings in a few minutes: note
     # the accounts for a delayed fetch (followup_fetch). Not for a dated
@@ -2250,7 +2331,8 @@ def approve_transfers(transfer_names):
 @frappe.whitelist()
 def send_transfer_outbox(transfer_names: str | list, user_scope: str,
                          confirmed: int | str | bool = 0,
-                         approve_drafts: int | str | bool = 0):
+                         approve_drafts: int | str | bool = 0,
+                         checked_at_bank: int | str | bool = 0):
     """Send several approved transfers as one collective order (HKCCM).
 
     This is what makes the outbox worth having: orders are entered one by one
@@ -2271,6 +2353,8 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
     :param transfer_names: JSON list (or list) of Kefiya Transfer names
     :param approve_drafts: submit the still-unapproved orders in the selection
         once the batch as a whole has been accepted
+    :param checked_at_bank: the person looked in the online banking and an
+        order whose release came to an unknown end was not executed
     :return: {"status", "sent": [names], "approved": [names],
         "refused": [{"name", "reason"}]}
     """
@@ -2354,6 +2438,15 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
 
     if access_guard.fetch_running_on_access(kefiya_login):
         return access_guard.fetch_running_answer(kefiya_login)
+
+    # An order whose release is still open: this one again, or another one
+    # on the same access that a new send would take down with it.
+    waiting = _release_in_the_way(kefiya_login, transfer_names)
+    if waiting:
+        return waiting
+    unclear = _ask_after_unclear_release(docs, checked_at_bank)
+    if unclear:
+        return unclear
 
     # Several orders leave as ONE collective message, so the transaction the
     # bank has to allow is the collective one -- an account cleared for a
@@ -2517,6 +2610,8 @@ def send_transfer_outbox(transfer_names: str | list, user_scope: str,
         # marked together -- leaving part of a batch as unsent would invite a
         # second send of money that is already gone.
         _mark_sent(docs, result, scheduled)
+    elif status == "tan_required" and result.get("decoupled"):
+        _note_unclear_release([doc.name for doc in docs])
     elif status == "vop_mismatch":
         for doc in docs:
             doc.db_set("vop_pending", 1)
@@ -2605,6 +2700,12 @@ def approve_vop_transfer(kefiya_login, user_scope, confirmed=0):
         return {"status": "error",
                 "message": _("No pending Verification of Payee for this login.")}
 
+    from kefiya.utils import access_guard
+
+    waiting = access_guard.order_waiting_answer(kefiya_login)
+    if waiting:
+        return waiting
+
     # Audit before contacting the bank: who released which flagged payee.
     frappe.logger("kefiya").info(
         "VoP override: login=%s reference=%s user=%s",
@@ -2676,6 +2777,8 @@ def _release_result(result, names):
         result["sent"] = [doc.name for doc in docs]
     elif status == "tan_required":
         result["transfer_names"] = names
+        if result.get("decoupled"):
+            _note_unclear_release(names)
     return result
 
 
@@ -2747,7 +2850,8 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
         # Re-instantiating with the TAN resumes the stored dialog and sends it.
         # None, not "": that is what the release box hands over for a
         # decoupled procedure, and the path that is known to work.
-        controller = FinTSController(kefiya_login, interactive, tan=tan or None)
+        controller = FinTSController(kefiya_login, interactive, tan=tan or None,
+                                     answering=True)
     except TanInteractionRequired:
         # The bank requested a further/renewed challenge -- or, on a decoupled
         # procedure, has not seen the release yet. The caller asks again.
@@ -2757,6 +2861,7 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
             title="Kefiya SEPA transfer TAN submission failed",
             message=frappe.get_traceback(),
         )
+        _note_unclear_release(names)
         return {"status": "error", "message": str(e)}
     finally:
         frappe.cache().delete_value(answer_key)
@@ -2770,6 +2875,10 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
     # bank's "9010 Der Auftrag wurde nicht ausgefuehrt". So the word the
     # controller wrote down is what decides, and only one word does.
     if not release_outcome.may_mark_sent(controller.release_outcome):
+        if controller.release_outcome == release_outcome.FAILED:
+            # A clear no ends the doubt; anything else starts it.
+            _note_unclear_release(
+                names, unclear=not controller.release_refused)
         return {"status": "error",
                 "message": _release_not_given(controller, kefiya_login)}
 
@@ -3563,10 +3672,10 @@ def resolve_tan_interaction(fints_login: str, values: str | dict, user_scope: st
     try:
         if values.get("mfa_confirmation"):
             # for tan generators, the TAN is permitted here (may also be empty for Mobile TAN 2.0)
-            controller = FinTSController(fints_login, interactive, tan_mode=tan_mode, tan_medium=tan_medium, tan=values.get("tan"))
+            controller = FinTSController(fints_login, interactive, tan_mode=tan_mode, tan_medium=tan_medium, tan=values.get("tan"), answering=True)
         else:
             # get index of tan_mode in possible_tan_modes
-            controller = FinTSController(fints_login, interactive, tan_mode=tan_mode, tan_medium=tan_medium)
+            controller = FinTSController(fints_login, interactive, tan_mode=tan_mode, tan_medium=tan_medium, answering=True)
     except TanInteractionRequired:
         # will have triggered user interaction via socket -- or, on a
         # decoupled procedure, the bank has not seen the release yet. Said
