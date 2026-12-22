@@ -42,6 +42,9 @@ frappe.provide("kefiya");
     // awaitRelease. Its later requests are what marks the orders sent; the
     // box must not answer the same parked challenge alongside them.
     var awaitingRelease = {};
+    // The waits that joined the one already asking, per access: their done
+    // callbacks, called when it ends (awaitRelease).
+    var joiners = {};
 
     function bindReleaseArrived() {
         if (kefiya._tan_release_realtime) return;
@@ -376,6 +379,17 @@ frappe.provide("kefiya");
     // done(status) fires once: "submitted", "error", or "timeout".
     function awaitRelease(opts) {
         var login = opts.login, names = opts.names || [];
+        // One asking per access. A second wait for the same release used to
+        // start a second loop beside the first: two requests resumed the
+        // same parked dialog, the bank refused the second ("9120 ... nicht
+        // die erwartete Nachrichtennummer") and the release failed -- said
+        // twice in the window (Volksbank, 22.12.2026). The second wait now
+        // hears how the first one ends.
+        if (joiners[login]) {
+            joiners[login].push(opts.done);
+            return { stop: function () {} };
+        }
+        joiners[login] = [];
         var scope = opts.scope || login;
         var every = opts.every || 3000;
         var ceiling = opts.ceiling || 180000;
@@ -396,6 +410,8 @@ frappe.provide("kefiya");
             if (stopped) return;
             stopped = true;
             delete awaitingRelease[login];
+            var joined = joiners[login] || [];
+            delete joiners[login];
             if (waitBox) {
                 try { waitBox.close(); } catch (ignored) {}
             }
@@ -410,6 +426,11 @@ frappe.provide("kefiya");
                 }
             });
             if (opts.done) opts.done(status, message);
+            // Told how it ended, but not told twice: a second caller that
+            // would only say the same in the window is passed "joined".
+            joined.forEach(function (done) {
+                if (done) done(status, message, { joined: true });
+            });
         }
         function ask() {
             if (stopped) return;
@@ -450,6 +471,7 @@ frappe.provide("kefiya");
         return { stop: function () {
             stopped = true;
             delete awaitingRelease[login];
+            delete joiners[login];
         } };
     }
     kefiya.await_release = awaitRelease;

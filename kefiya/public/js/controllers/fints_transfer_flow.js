@@ -55,7 +55,9 @@ function kefiya_handle_transfer_response(frm, msg) {
             kefiya.await_release({
                 login: msg.docname, names: [frm.doc.name],
                 scope: frm.doc.name,
-                done: function (status, message) {
+                done: function (status, message, how) {
+                    // Joined a wait already under way: that one says it.
+                    if (how && how.joined) { frm.reload_doc(); return; }
                     if (status === "submitted") {
                         say(__("Released in the banking app. Transfer submitted."), "",
                             "ok");

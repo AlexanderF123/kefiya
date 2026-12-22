@@ -580,6 +580,11 @@ def _say(run, login, summary, error=None):
             pass
 
 
+#: How long one answer to a parked challenge holds it against a second.
+#: Longer than a bank takes to answer; a request that dies holding it blocks
+#: the next ask for no longer than this.
+RELEASE_ANSWER_SECONDS = 90
+
 #: How long a release the bank asked for counts as still open. Banks keep a
 #: decoupled challenge for minutes; past this the send lock has expired too.
 RELEASE_STILL_OPEN_MINUTES = 15
@@ -2726,6 +2731,18 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
     names = [n for n in (transfer_names or []) if n]
 
     interactive = {"docname": user_scope, "enabled": True}
+    # One answer to a parked challenge at a time. Two requests resuming the
+    # same parked dialog send the same message number twice; the bank
+    # answers the second "9120 Die Nachricht hat nicht die erwartete
+    # Nachrichtennummer" and drops the dialog -- and with it the answer to
+    # the first (Volksbank, 22.12.2026: the release failed twice in the same
+    # second, and the order was booked all the same). The second request
+    # does not ask the bank; it answers "not yet", and its caller asks
+    # again.
+    answer_key = "kefiya_release_answer:" + kefiya_login
+    if not _claim_send_lock(answer_key, seconds=RELEASE_ANSWER_SECONDS):
+        return {"status": "tan_required", "docname": kefiya_login,
+                "busy": True}
     try:
         # Re-instantiating with the TAN resumes the stored dialog and sends it.
         # None, not "": that is what the release box hands over for a
@@ -2742,6 +2759,7 @@ def send_transfer_tan(kefiya_login: str, tan: str | int, user_scope: str,
         )
         return {"status": "error", "message": str(e)}
     finally:
+        frappe.cache().delete_value(answer_key)
         # "Not yet" re-parks the challenge before it is raised, so between
         # two asks the parked release holds the access (access_guard).
         access_guard.clear_send_activity(kefiya_login)
