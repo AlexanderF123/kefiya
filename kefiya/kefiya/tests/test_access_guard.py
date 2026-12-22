@@ -276,3 +276,35 @@ class TheFetchPageCollectsTheRelease(unittest.TestCase):
         # the statement marks the orders.
         self.assertIn("names: []", body)
         self.assertIn("maybeResume()", body)
+
+
+class OneAnswerToAParkedChallengeAtATime(unittest.TestCase):
+    """22.12.2026, Volksbank: two requests resumed one parked dialog, the
+    bank refused the second with "9120 ... nicht die erwartete
+    Nachrichtennummer", and the release failed twice in the same second."""
+
+    def test_the_server_answers_one_at_a_time(self):
+        body = _block((ROOT / "utils" / "client.py").read_text(),
+                      "send_transfer_tan")
+        claim = body.index("_claim_send_lock(answer_key")
+        self.assertLess(claim, body.index("FinTSController(kefiya_login,"))
+        # The second one does not ask the bank: "not yet", ask again.
+        self.assertIn('return {"status": "tan_required", "docname":'
+                      ' kefiya_login,\n                "busy": True}', body)
+        self.assertIn("    finally:\n"
+                      "        frappe.cache().delete_value(answer_key)", body)
+
+    def test_the_page_asks_in_one_loop_per_access(self):
+        src = (ROOT / "public" / "js" / "controllers"
+               / "tan_prompt.js").read_text()
+        body = src.split("function awaitRelease(")[1].split(
+            "\n    kefiya.await_release")[0]
+        self.assertLess(body.index("if (joiners[login]) {"),
+                        body.index("function ask()"))
+        self.assertIn("joiners[login].push(opts.done);", body)
+        self.assertIn("done(status, message, { joined: true });", body)
+
+    def test_a_joined_wait_does_not_say_it_again(self):
+        for name in ("payment_outbox.js", "fints_transfer_flow.js"):
+            src = (ROOT / "public" / "js" / "controllers" / name).read_text()
+            self.assertIn("if (how && how.joined)", src, name)

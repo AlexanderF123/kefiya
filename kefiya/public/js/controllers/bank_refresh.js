@@ -475,11 +475,12 @@ frappe.provide("kefiya");
         kefiya.await_release({
             login: login,
             names: [],
-            done: function (status, message) {
+            done: function (status, message, how) {
                 if (status === "submitted") {
                     resumeWanted = true;
                     maybeResume();
-                } else if (status === "error" && message) {
+                } else if (status === "error" && message
+                           && !(how && how.joined)) {
                     frappe.msgprint({
                         title: __("Release in your banking app"),
                         message: message, indicator: "red" });

@@ -1215,7 +1215,9 @@ kefiya.payment_outbox = function (root) {
 	function awaitRelease(login, names, count) {
 		kefiya.await_release({
 			login: login, names: names, scope: login,
-			done: function (status, message) {
+			done: function (status, message, how) {
+				// Joined a wait already under way: that one says it.
+				if (how && how.joined) { load(); return; }
 				if (status === "submitted") {
 					view.selected = {};
 					kefiya.progress.say(__("Released in the banking app."), "",
