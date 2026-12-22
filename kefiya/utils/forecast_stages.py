@@ -36,9 +36,24 @@ same direction, same counterparty IBAN, the amount to the cent, due within
 MAX_DAYS of each other -- and exactly one candidate on each side. Anything
 less is left standing and reported. Two lines for one payment are a visible
 error; one line for two payments is an invisible one.
+
+Two widenings, both measured on 22.12.2026 on an account paying three
+utility contracts by direct debit to one IBAN:
+
+* The higher line may be settled already. Water and district heating were
+  debited, the bank's lines were Matched -- and the contract's lines stayed
+  open beside them, because only open lines could replace anything.
+* A plan may differ in amount from what the bank announces. The contract
+  said 6,341.37 for electricity, the bank announced 7,569.88: a plan is an
+  estimate, the debit is the payment. Then the two must share a reference
+  number of REFERENCE_DIGITS digits or more in their texts -- the contract
+  account number ("Vertragskonto"), which is what tells the three debits to
+  one IBAN apart. An invoice keeps the amount to the cent: a part payment
+  must not hide the rest of it.
 """
 
 import datetime
+import re
 
 #: The reason a superseded line carries. Already in the forecast's options.
 SUPERSEDED = "Superseded by higher stage"
@@ -54,6 +69,11 @@ MAX_DAYS = 7
 
 #: Cent tolerance on amounts -- floating point, not leniency.
 AMOUNT_EPSILON = 0.005
+
+#: The shortest number in a text that counts as a reference (contract
+#: account, customer number). Shorter numbers are dates, house numbers,
+#: amounts.
+REFERENCE_DIGITS = 6
 
 PLAN, ORDER, INVOICE, OURS, BANK, PENDING = 10, 20, 30, 40, 50, 60
 
@@ -108,16 +128,37 @@ def _ibans(row):
     return found
 
 
+def references(row):
+    """The reference numbers in a line's text: runs of REFERENCE_DIGITS
+    digits or more."""
+    return set(re.findall(r"\d{%d,}" % REFERENCE_DIGITS,
+                          str(row.get("purpose") or "")))
+
+
 def same_payment(higher, lower, max_days=MAX_DAYS):
     """Could ``higher`` be the next stage of ``lower``?"""
+    if abs(float(higher.get("expected_amount") or 0)
+           - float(lower.get("expected_amount") or 0)) > AMOUNT_EPSILON:
+        return False
+    return _same_party_and_time(higher, lower, max_days)
+
+
+def same_plan_by_reference(higher, lower, max_days=MAX_DAYS):
+    """Could ``higher`` be what the plan ``lower`` estimated, whatever the
+    amount? Only a plan, and only with a reference number in both texts."""
+    if stage_of(lower.get("source_kind"), lower.get("from_bank")) != PLAN:
+        return False
+    if not references(higher) & references(lower):
+        return False
+    return _same_party_and_time(higher, lower, max_days)
+
+
+def _same_party_and_time(higher, lower, max_days):
     if not higher.get("bank_account") or \
             higher.get("bank_account") != lower.get("bank_account"):
         return False
     if (higher.get("direction") or "Outgoing") != \
             (lower.get("direction") or "Outgoing"):
-        return False
-    if abs(float(higher.get("expected_amount") or 0)
-           - float(lower.get("expected_amount") or 0)) > AMOUNT_EPSILON:
         return False
     a, b = _date(higher.get("due_date")), _date(lower.get("due_date"))
     if not a or not b or abs((a - b).days) > max_days:
@@ -149,35 +190,48 @@ def _by_purpose(row, candidates):
 def decide(rows, max_days=MAX_DAYS):
     """Which open lines are superseded, and by which.
 
+    Open lines are replaced; a line replaces them while it still stands for
+    its payment -- open, or settled by a booking (ALIVE_STATES).
+
     :param rows: forecast lines as dicts -- name, source_kind, from_bank,
         status, bank_account, direction, expected_amount, due_date,
         counterparty_iban, optional party_ibans and purpose
     :return: {"supersede": [(lower_name, higher_name)],
               "ambiguous": [(higher_name, [candidate names])]}
     """
-    open_rows = [r for r in rows if r.get("status") in OPEN_STATES]
+    alive = [r for r in rows if r.get("status") in ALIVE_STATES]
+    open_rows = [r for r in alive if r.get("status") in OPEN_STATES]
     # Only lines on the same account, in the same direction, of the same
     # amount can be one payment. Grouping first keeps a forecast of a few
-    # thousand lines from being compared pair by pair.
+    # thousand lines from being compared pair by pair. Plans apart as well:
+    # they are the ones whose amount may differ (same_plan_by_reference).
     groups = {}
-    for r in open_rows:
+    plans = {}
+    for r in alive:
         r["stage"] = stage_of(r.get("source_kind"), r.get("from_bank"))
-        key = (r.get("bank_account") or "", r.get("direction") or "Outgoing",
-               int(round(float(r.get("expected_amount") or 0) * 100)))
+    for r in open_rows:
+        side = (r.get("bank_account") or "", r.get("direction") or "Outgoing")
+        key = side + (int(round(float(r.get("expected_amount") or 0) * 100)),)
         groups.setdefault(key, []).append(r)
+        if r["stage"] == PLAN and references(r):
+            plans.setdefault(side, []).append(r)
 
     chosen = {}
     ambiguous = []
-    for higher in open_rows:
+    for higher in alive:
+        side = (higher.get("bank_account") or "",
+                higher.get("direction") or "Outgoing")
         cents = int(round(float(higher.get("expected_amount") or 0) * 100))
         pool = []
         for c in (cents - 1, cents, cents + 1):
-            pool.extend(groups.get((higher.get("bank_account") or "",
-                                    higher.get("direction") or "Outgoing",
-                                    c), []))
+            pool.extend(groups.get(side + (c,), []))
         candidates = [low for low in pool
                       if low["stage"] < higher["stage"]
                       and same_payment(higher, low, max_days)]
+        if not candidates:
+            candidates = [low for low in plans.get(side, [])
+                          if low["stage"] < higher["stage"]
+                          and same_plan_by_reference(higher, low, max_days)]
         if not candidates:
             continue
         # The next stage down, not any stage down: a plan that an invoice has
@@ -194,7 +248,7 @@ def decide(rows, max_days=MAX_DAYS):
             ambiguous.append((higher["name"],
                               sorted(c["name"] for c in nearest)))
 
-    by_name = {r["name"]: r for r in open_rows}
+    by_name = {r["name"]: r for r in alive}
     supersede = []
     for lower_name in sorted(chosen):
         highers = chosen[lower_name]
@@ -220,12 +274,20 @@ def to_reopen(superseded, by_name):
     someone planned, or any line a person cancelled with a reason, is left
     alone: whoever cancelled it had a reason this module cannot see.
 
+    And a line marked superseded without saying by what was cancelled by a
+    person: this module always names the line. Three such lines -- a
+    contract's water, heating and electricity, cancelled by hand because the
+    bank had announced the debits -- came back with the next fetch
+    (22.12.2026).
+
     :param superseded: lines with status Cancelled and reason SUPERSEDED
     :param by_name: {name: line} of the lines they point to
     :return: names to reopen
     """
     out = []
     for row in superseded:
+        if not row.get("superseded_by"):
+            continue
         target = by_name.get(row.get("superseded_by") or "")
         if target is None:
             out.append(row["name"])

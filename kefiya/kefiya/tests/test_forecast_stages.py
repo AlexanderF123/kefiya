@@ -337,3 +337,105 @@ class TestATransferToOurselves(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestThreeContractsOneIban(unittest.TestCase):
+    """22.12.2026: water, heating and electricity by direct debit to one
+    IBAN. Water and heating were debited and their bank lines Matched; the
+    contract's lines stayed open beside them. Electricity: the contract said
+    6,341.37, the bank announced 7,569.88 -- and both counted."""
+
+    def _contract(self, name, due, amount, account_no):
+        return line(name, "Supplier Recurring Order (Direct Debit)", due,
+                    amount=amount,
+                    purpose="Strom Musterstr. 1 - Vertragskonto "
+                            + account_no)
+
+    def _bank(self, name, due, amount, account_no, status="Open"):
+        return line(name, "Pending", due, amount=amount, from_bank=1,
+                    status=status,
+                    purpose="610000000001/2000001/" + account_no
+                            + "/Musterstr. 1")
+
+    def test_a_settled_debit_replaces_the_plan(self):
+        got = fs.decide([
+            self._contract("water", "2026-12-20", 4434.0, "10000001"),
+            self._bank("debit-w", "2026-12-22", 4434.0, "10000001",
+                       status="Matched"),
+        ])
+        self.assertEqual(got["supersede"], [("water", "debit-w")])
+
+    def test_the_announced_debit_replaces_the_estimate(self):
+        got = fs.decide([
+            self._contract("power", "2026-12-25", 6341.37, "10000003"),
+            self._bank("debit-p", "2026-12-28", 7569.88, "10000003"),
+        ])
+        self.assertEqual(got["supersede"], [("power", "debit-p")])
+
+    def test_all_three_each_by_its_own_number(self):
+        got = fs.decide([
+            self._contract("water", "2026-12-20", 4434.0, "10000001"),
+            self._contract("heat", "2026-12-20", 10104.0, "10000002"),
+            self._contract("power", "2026-12-25", 6341.37, "10000003"),
+            self._bank("debit-w", "2026-12-22", 4434.0, "10000001",
+                       status="Matched"),
+            self._bank("debit-h", "2026-12-22", 10104.0, "10000002",
+                       status="Matched"),
+            self._bank("debit-p", "2026-12-28", 7569.88, "10000003"),
+        ])
+        self.assertEqual(sorted(got["supersede"]), [
+            ("heat", "debit-h"), ("power", "debit-p"), ("water", "debit-w")])
+        self.assertEqual(got["ambiguous"], [])
+
+    def test_another_number_is_another_payment(self):
+        got = fs.decide([
+            self._contract("power", "2026-12-25", 6341.37, "10000003"),
+            self._bank("debit-w", "2026-12-28", 7569.88, "10000001"),
+        ])
+        self.assertEqual(got["supersede"], [])
+
+    def test_no_number_no_guess(self):
+        got = fs.decide([
+            line("power", "Supplier Recurring Order (Direct Debit)",
+                 "2026-12-25", amount=6341.37, purpose="Strom"),
+            line("debit", "Pending", "2026-12-28", amount=7569.88,
+                 from_bank=1, purpose="Strom"),
+        ])
+        self.assertEqual(got["supersede"], [])
+
+    def test_an_invoice_keeps_its_amount(self):
+        """A part payment must not hide the rest of the invoice."""
+        got = fs.decide([
+            line("inv", "Purchase Invoice", "2026-12-20", amount=1000.0,
+                 purpose="Rechnung 2026001234"),
+            line("debit", "Pending", "2026-12-22", amount=400.0,
+                 from_bank=1, purpose="Rechnung 2026001234"),
+        ])
+        self.assertEqual(got["supersede"], [])
+
+    def test_a_settled_plan_is_not_replaced(self):
+        got = fs.decide([
+            self._contract("water", "2026-12-20", 4434.0, "10000001")
+            | {"status": "Matched"},
+            self._bank("debit-w", "2026-12-22", 4434.0, "10000001",
+                       status="Matched"),
+        ])
+        self.assertEqual(got["supersede"], [])
+
+    def test_too_far_apart(self):
+        got = fs.decide([
+            self._contract("power", "2026-12-05", 6341.37, "10000003"),
+            self._bank("debit-p", "2026-12-28", 7569.88, "10000003"),
+        ])
+        self.assertEqual(got["supersede"], [])
+
+
+class TestAPersonsCancellationStays(unittest.TestCase):
+
+    def test_superseded_by_hand_without_a_link(self):
+        """22.12.2026: three lines cancelled by hand as superseded, with no
+        line named, came back with the next fetch."""
+        self.assertEqual(fs.to_reopen(
+            [{"name": "l", "superseded_by": None}], {}), [])
+        self.assertEqual(fs.to_reopen(
+            [{"name": "l", "superseded_by": ""}], {}), [])

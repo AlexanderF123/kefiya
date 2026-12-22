@@ -218,6 +218,34 @@ class TestTheLadderWrites(_WithFakeFrappe):
             self.assertEqual(set(values), {"status", "cancellation_reason",
                                            "superseded_by"})
 
+    def test_a_settled_debit_replaces_the_open_plan(self):
+        """22.12.2026: the contract's water stayed open beside the debit
+        that had paid it."""
+        rows = [_line("CON-1", "Supplier Recurring Order (Direct Debit)",
+                      "2026-10-30", purpose="Vertragskonto 10000001"),
+                _line("bank-1", "Pending", "2026-11-01", from_bank=1,
+                      status="Matched", purpose="2000001/10000001/x")]
+        pp = self.load({"Kefiya Planned Payment": rows})
+        got = pp.apply_stage_ladder()
+        self.assertEqual(got["superseded"], 1)
+        self.assertEqual(rows[0]["superseded_by"], "bank-1")
+
+    def test_a_long_settled_line_is_not_read(self):
+        rows = [_line("CON-1", "Supplier Recurring Order (Direct Debit)",
+                      "2026-07-01"),
+                _line("bank-1", "Pending", "2026-07-01", from_bank=1,
+                      status="Matched")]
+        pp = self.load({"Kefiya Planned Payment": rows})
+        self.assertEqual(pp.apply_stage_ladder()["superseded"], 0)
+
+    def test_not_back_when_cancelled_by_hand(self):
+        rows = [_line("CON-1", "Supplier Recurring Order (Direct Debit)",
+                      "2026-11-03", status="Cancelled",
+                      cancellation_reason="Superseded by higher stage")]
+        pp = self.load({"Kefiya Planned Payment": rows})
+        self.assertEqual(pp.apply_stage_ladder()["reopened"], 0)
+        self.assertEqual(rows[0]["status"], "Cancelled")
+
     def test_not_back_when_a_person_cancelled_the_higher_one(self):
         rows = [_line("KSO-1", "Bank Standing Order", "2026-11-03",
                       status="Cancelled",

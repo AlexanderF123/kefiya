@@ -52,6 +52,10 @@ AMOUNT_EPSILON = 0.005
 # how far past its planned date an unmatched Open entry may linger before it is
 # marked Expired.
 EXPIRE_GRACE_DAYS = 3
+# how far around today a settled line is read for the stage ladder: an open
+# line past due lingers for weeks before it expires, and its booking may lie
+# a few days on either side of it.
+SETTLED_LOOKBACK_DAYS = 45
 
 
 def compute_reference_key(bank_account, planned_date, amount, counterparty_iban,
@@ -618,13 +622,27 @@ def apply_stage_ladder():
             "status": "Open", "cancellation_reason": None,
             "superseded_by": None})
 
+    fields = ["name", "source_kind", "from_bank", "status", "bank_account",
+              "direction", "expected_amount", "due_date",
+              "counterparty_iban", "party_type", "party", "purpose"]
     rows = frappe.get_all(
         DOCTYPE,
         filters={"status": ("in", list(fs.OPEN_STATES))},
-        fields=["name", "source_kind", "from_bank", "status", "bank_account",
-                "direction", "expected_amount", "due_date",
-                "counterparty_iban", "party_type", "party", "purpose"],
-        limit_page_length=0)
+        fields=fields, limit_page_length=0)
+    # And the lines a booking has settled lately: they still stand for their
+    # payment and replace the open plan beside them -- the contract's water
+    # and heating stayed open next to the debits that had paid them
+    # (22.12.2026). Lately: a settled line can only be the same payment as
+    # an open one within MAX_DAYS of it.
+    today = getdate(now_datetime())
+    rows += frappe.get_all(
+        DOCTYPE,
+        filters={"status": ("in", [s for s in fs.ALIVE_STATES
+                                   if s not in fs.OPEN_STATES]),
+                 "due_date": ["between", [
+                     add_days(today, -SETTLED_LOOKBACK_DAYS),
+                     add_days(today, SETTLED_LOOKBACK_DAYS)]]},
+        fields=fields, limit_page_length=0)
     rows = [dict(r) for r in rows]
     _party_ibans(rows)
     decision = fs.decide(rows)
