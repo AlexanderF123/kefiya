@@ -31,12 +31,14 @@ from .import_bank_transaction import (
 from .auto_reconcile import run_after_import
 from .assign_payment_controller import AssignmentController
 from kefiya.utils import accepted_payee
+from kefiya.utils import access_guard
 from kefiya.utils import camt_shape, fints_state_fields, gateway_session
 from kefiya.utils import fints_bank_quirks
 from kefiya.utils import fints_vop
 from kefiya.utils import fints_vop_client
 from kefiya.utils import login_siblings
 from kefiya.utils import pain_payee
+from kefiya.utils import parked_order
 from kefiya.utils import release_outcome
 from kefiya.utils import resume_point
 from kefiya.utils import sepa_descriptor
@@ -385,12 +387,15 @@ def _advice_block(verdict):
 class FinTSController(TanSession):
     reload_accounts = False
 
-    def __init__(self, kefiya_login_docname:str, interactive:bool=False, tan_mode:str=None, tan_medium:str=None, tan:str=..., reload_accounts:bool=False):
+    def __init__(self, kefiya_login_docname:str, interactive:bool=False, tan_mode:str=None, tan_medium:str=None, tan:str=..., reload_accounts:bool=False, answering:bool=False):
         """
         :param tan: the TAN (or empty, for an app confirmation) from the TAN prompt;
             left out for every other request
         :param reload_accounts: load the accounts from the bank even if the login
             has them saved (Load Accounts)
+        :param answering: this request came to answer the parked challenge.
+            Without it a parked release of an ORDER is not touched at the
+            bank (parked_order).
         """
         self.reload_accounts = reload_accounts
         self.kefiya_login = frappe.get_doc("Kefiya Login", kefiya_login_docname)
@@ -442,6 +447,7 @@ class FinTSController(TanSession):
             # one: an access with nothing parked has nothing released either.
             self.release_outcome = release_outcome.NOTHING_PARKED
             self.release_failure = ""
+            self.release_refused = False
 
             # If there is an open TAN request, try to fulfill it.
             #
@@ -460,6 +466,10 @@ class FinTSController(TanSession):
                 # challenge nobody released in July made an account unable to send
                 # anything in August.
                 if self.__parked_challenge_is_stale():
+                    self.__discard_parked_challenge()
+                elif self.__leave_the_order_alone(answering):
+                    # An order's release, and this request did not come for
+                    # it: forgotten without a word to the bank.
                     self.__discard_parked_challenge()
                 elif tan_challenge.typed_tan_missing(
                         cint(self.kefiya_login.stored_tan_state_decoupled),
@@ -539,6 +549,11 @@ class FinTSController(TanSession):
                             self.release_failure = ""
                         else:
                             self.release_outcome = release_outcome.FAILED
+                            # Read here: the login below overwrites it.
+                            self.release_refused = \
+                                parked_order.refused_for_certain(getattr(
+                                    self.fints_connection, "last_answer",
+                                    None))
                     if self.release_outcome != release_outcome.RELEASED:
                         traffic.write(
                             "Kefiya: release not given -- the bank traffic",
@@ -935,6 +950,29 @@ class FinTSController(TanSession):
             return True
 
         return time_diff_in_hours(now_datetime(), parked_since) > PARKED_CHALLENGE_MAX_AGE_HOURS
+
+    def __leave_the_order_alone(self, answering):
+        """Is the parked challenge an order's, and not this request's?
+
+        :return: True when it is to be forgotten, False when it may be
+            answered. Raises TanInteractionRequired while the bank may still
+            be waiting for it: this request has to wait too.
+        """
+        login = self.kefiya_login
+        # A typed TAN has its own rule (typed_tan_missing).
+        if answering or not cint(login.stored_tan_state_decoupled):
+            return False
+        still_open = time_diff_in_hours(
+            now_datetime(), login.tan_state_updated) * 60 \
+            < access_guard.RELEASE_OPEN_MINUTES
+        todo = parked_order.what_to_do(
+            parked_order.is_order(login.stored_tan_blob), answering,
+            still_open)
+        if todo == parked_order.LEAVE:
+            raise TanInteractionRequired(_(
+                "{0} has a transfer waiting for its release in the banking"
+                " app. Confirm it there first.").format(login.name))
+        return todo == parked_order.FORGET
 
     def __note_the_failed_release(self):
         """Write down that answering the parked challenge failed, and how.

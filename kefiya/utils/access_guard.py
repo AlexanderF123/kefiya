@@ -149,6 +149,37 @@ def parked_release_on_access(login):
     return None
 
 
+def order_waiting_on_access(login):
+    """The order's release in the banking app still open on this access.
+
+    Like parked_release_on_access, but only where an ORDER waits: a new send
+    on the access would end the dialog its release belongs to.
+    """
+    parked = parked_release_on_access(login)
+    if not (parked and parked["decoupled"]):
+        return None
+    from kefiya.utils import parked_order
+
+    try:
+        blob = frappe.get_doc("Kefiya Login", parked["login"]).stored_tan_blob
+    except Exception:
+        return parked  # not readable: rather wait than lose a release
+    return parked if parked_order.is_order(blob) else None
+
+
+def order_waiting_answer(login):
+    """What a new send says while another order waits. Nothing was sent."""
+    parked = order_waiting_on_access(login)
+    if not parked:
+        return None
+    return {"status": "error", "release_waiting": parked, "message": _(
+        "A transfer on this bank access ({0}) is still waiting for its"
+        " release in the banking app. A new transfer would end it. Nothing"
+        " was sent. Confirm or cancel the waiting one first; after {1}"
+        " minutes it no longer counts as waiting.").format(
+            parked["login"], RELEASE_OPEN_MINUTES)}
+
+
 def send_activity_on_access(login):
     """Is a send under way on this login's access? In doubt: no.
 

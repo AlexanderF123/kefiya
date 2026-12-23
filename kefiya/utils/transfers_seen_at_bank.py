@@ -229,6 +229,8 @@ def _mark(transfer_name, end_to_end_id, txn):
         doc.db_set("sent_on", getdate(txn.get("date")))
     if doc.get("vop_pending"):
         doc.db_set("vop_pending", 0)
+    if doc.get("release_unclear_since"):
+        doc.db_set("release_unclear_since", None)
     if end_to_end_id:
         doc.add_comment("Info", _(
             "Booked by the bank on {0} ({1}, End-To-End ID {2}). Marked as"

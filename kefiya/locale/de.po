@@ -802,3 +802,9 @@ msgstr "Von der Bank genannte Konten"
 
 msgid "Every account the bank lists for this access (HIUPD): account number, IBAN where there is one, bank code and kind. Saved when the accounts are loaded."
 msgstr "Alle Konten, die die Bank für diesen Zugang nennt (HIUPD): Kontonummer, IBAN wo vorhanden, Bankleitzahl und Kontoart. Gespeichert beim Laden der Konten."
+
+msgid "Release Outcome Unknown Since"
+msgstr "Ausgang der Freigabe unbekannt seit"
+
+msgid "A release was requested from the bank and its outcome is not known. Check the online banking before sending again."
+msgstr "Bei der Bank wurde eine Freigabe angefordert, ihr Ausgang ist nicht bekannt. Vor einem erneuten Senden im Online-Banking nachsehen."
