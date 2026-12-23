@@ -4,8 +4,8 @@
 """"Alles abrufen" and "Girokonten abrufen" (18.12.2026).
 
 Everything: every access, loans, guarantees and depots included, whatever
-their exclusion or rhythm. Current accounts: the bookings and the balance
-only, for a fast fetch of what matters.
+their exclusion or rhythm. Current accounts: the bookings, the balance and
+the forecast, for a fast fetch of what matters.
 """
 
 import os
@@ -59,16 +59,36 @@ class TestTheServer(unittest.TestCase):
         self.assertIn("scope=_fetch_scope(scope),", start)
         self.assertIn("include_all=cint(include_all),", start)
 
-    def test_transactions_stop_after_the_balance(self):
+    def test_transactions_bring_the_forecast(self):
+        """23.12.2026: "Girokonten abrufen" stopped after the balance, and
+        no current account got its pending entries, dated transfers or
+        standing orders from it."""
         extras = self.client.split("def fetch_extras(")[1].split("\ndef ")[0]
-        balance = extras.index('summary["balance"] = _optional_fetch(')
-        stop = extras.index("if only_balance:")
-        pending = extras.index("def _fetch_pending():")
-        self.assertLess(balance, stop)
-        self.assertLess(stop, pending)
+        self.assertEqual(extras.count("if payments_only:"), 1)
+        stop = extras.index("if payments_only:")
+        for read in ("balance", "pending", "planned", "scheduled_transfers",
+                     "standing_orders", "stages"):
+            self.assertLess(extras.index(
+                'summary["{0}"] = _optional_fetch('.format(read)), stop, read)
+        for read in ("holdings", "depots", "statements", "credit_card",
+                     "transfer_limit", "capabilities"):
+            self.assertGreater(extras.index(
+                'summary["{0}"] = _optional_fetch('.format(read)), stop, read)
 
 
 class TestTheBrowser(unittest.TestCase):
+
+    def test_the_log_leaves_out_what_was_not_asked(self):
+        """"Nothing delivered" says the bank was asked. The forecast is
+        asked for and must never be on this list."""
+        source = _read("public", "js", "controllers", "fetch_log.js")
+        listed = source.split('x.scope === "transactions"')[1].split(";")[0]
+        for name in ("holdings", "statements", "credit_card",
+                     "transfer_limit"):
+            self.assertIn('"%s"' % name, listed)
+        for name in ("pending_transactions", "scheduled_transfers",
+                     "standing_orders", "scheduled_debits", "balance"):
+            self.assertNotIn(name, listed)
 
     def test_bank_refresh_passes_them_on(self):
         source = _read("public", "js", "controllers", "bank_refresh.js")

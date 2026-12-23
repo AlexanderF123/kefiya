@@ -147,8 +147,12 @@ def import_depot_holdings(securities_account):
 #: What a fetch by hand reads (18.12.2026: "Alles abrufen" beside
 #: "Girokonten abrufen", to get the important figures fast).
 #:   FETCH_ALL           bookings and everything the bank offers besides
-#:   FETCH_TRANSACTIONS  bookings and the balance -- what a transfer is
-#:                       checked against -- and nothing else
+#:   FETCH_TRANSACTIONS  bookings, the balance and the forecast: pending
+#:                       entries, dated debits and transfers, standing
+#:                       orders. No statements, depots, credit card, limit.
+#: The forecast belongs to it since 23.12.2026 ("alle Girokonten ... auch mit
+#: Vorschaubuchungen"): the pending entries come with the bookings anyway
+#: (_keep_pending_from), and were thrown away.
 FETCH_ALL = "all"
 FETCH_TRANSACTIONS = "transactions"
 FETCH_SCOPES = (FETCH_ALL, FETCH_TRANSACTIONS)
@@ -918,7 +922,8 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
             "planned": None,
             "statements": None,
             "credit_card": None,
-            # What was asked for: everything, or the bookings and the balance.
+            # What was asked for: everything, or the bookings, the balance
+            # and the forecast. The log leaves out what was not asked for.
             "scope": _fetch_scope(fetch_scope),
             # So the log can say what this account is, and the reader can see
             # why a guarantee or a share deposit reports no running balance.
@@ -994,7 +999,7 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
                 summary.setdefault("unsupported", []).append("transactions")
                 return fetch_extras(
                     kefiya_login, kefiya_import, summary, user_scope=scope,
-                    only_balance=_fetch_scope(fetch_scope)
+                    payments_only=_fetch_scope(fetch_scope)
                     == FETCH_TRANSACTIONS)
             _discard_draft_import(kefiya_import.name)
             raise
@@ -1011,7 +1016,7 @@ def fetch_all(kefiya_login: str, user_scope: str | None = None,
 
         return fetch_extras(
             kefiya_login, kefiya_import, summary, user_scope=scope,
-            only_balance=_fetch_scope(fetch_scope) == FETCH_TRANSACTIONS)
+            payments_only=_fetch_scope(fetch_scope) == FETCH_TRANSACTIONS)
 
 
 def _discard_draft_import(name, rollback=True):
@@ -1036,7 +1041,7 @@ def _discard_draft_import(name, rollback=True):
 
 
 def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
-                 user_scope=None, only_balance=False):
+                 user_scope=None, payments_only=False):
     """Everything a fetch reads besides the bookings, best effort each.
 
     Balance, pending entries, depot, dated debits and transfers, standing
@@ -1054,9 +1059,9 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
 
     :param include_depots: False where the caller fetches the depots by its
         own rhythm, as the nightly run does (_fetch_due_depots)
-    :param only_balance: the balance and nothing else -- "Girokonten
-        abrufen" (FETCH_TRANSACTIONS) wants the bookings and what a transfer
-        is checked against, fast
+    :param payments_only: the balance and the forecast, nothing else --
+        "Girokonten abrufen" (FETCH_TRANSACTIONS) wants what has been paid
+        and what is about to be, fast
     :param user_scope: the page of a fetch by hand; None when unattended
     :return: the summary, filled in
     """
@@ -1100,8 +1105,6 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
             "reason": summary["balance"].get("reason"),
             "hidden": 1,
         }
-    if only_balance:
-        return summary
 
     # 2b) Pending entries (vorgemerkte Umsaetze) -> the forecast table.
     #     A pending entry is a payment the bank accepted but has not booked
@@ -1146,28 +1149,6 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
     else:
         summary["pending"] = _optional_fetch(
             summary, "pending", "pending_transactions", _fetch_pending)
-
-    # 2c) Securities holdings (Depot) -> Kefiya Security Holding.
-    def _fetch_holdings():
-        from kefiya.utils.securities import refresh_holdings
-
-        holdings = FetchCtl(kefiya_login).get_fints_holdings()
-        return refresh_holdings(kefiya_login, holdings)
-
-    summary["holdings"] = _optional_fetch(
-        summary, "holdings", "holdings", _fetch_holdings)
-
-    # 2d) Depots that hang off this login by account number. A depot has
-    #     no IBAN at most banks, so 2c (which asks the login's own account)
-    #     never reaches it. Each depot records its own outcome.
-    def _fetch_depots():
-        from kefiya.utils.securities import refresh_linked_depots
-
-        return refresh_linked_depots(kefiya_login, FetchCtl)
-
-    if include_depots:
-        summary["depots"] = _optional_fetch(
-            summary, "depots", "securities_accounts", _fetch_depots)
 
     # 3) Standing orders / scheduled debits -> forecast table (best effort).
     def _fetch_planned():
@@ -1270,6 +1251,31 @@ def fetch_extras(kefiya_login, kefiya_import, summary, include_depots=True,
 
     summary["stages"] = _optional_fetch(
         summary, "stages", "forecast_stages", _apply_stages)
+
+    if payments_only:
+        return summary
+
+    # 3e) Securities holdings (Depot) -> Kefiya Security Holding.
+    def _fetch_holdings():
+        from kefiya.utils.securities import refresh_holdings
+
+        holdings = FetchCtl(kefiya_login).get_fints_holdings()
+        return refresh_holdings(kefiya_login, holdings)
+
+    summary["holdings"] = _optional_fetch(
+        summary, "holdings", "holdings", _fetch_holdings)
+
+    # 3f) Depots that hang off this login by account number. A depot has
+    #     no IBAN at most banks, so 3e (which asks the login's own account)
+    #     never reaches it. Each depot records its own outcome.
+    def _fetch_depots():
+        from kefiya.utils.securities import refresh_linked_depots
+
+        return refresh_linked_depots(kefiya_login, FetchCtl)
+
+    if include_depots:
+        summary["depots"] = _optional_fetch(
+            summary, "depots", "securities_accounts", _fetch_depots)
 
     # 4) Electronic statements -> the documents themselves, attached to the
     #    login. The list alone only says which ones exist; each has to be

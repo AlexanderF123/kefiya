@@ -12,9 +12,10 @@
 //
 // "everything": every access, also those marked "skip fetch" and those
 // their fetch rhythm says are not due -- loans, guarantees, depots ("Alles
-// abrufen"). "scope": "transactions" reads the bookings and the balance and
-// nothing else, for a fast fetch of what matters ("Girokonten abrufen");
-// "all", the default, reads everything the bank offers. Both 18.12.2026.
+// abrufen"). "scope": "transactions" reads the bookings, the balance and the
+// forecast (pending entries, dated transfers, standing orders) and nothing
+// else, for a fast fetch of what matters ("Girokonten abrufen"); "all", the
+// default, reads everything the bank offers. Both 18.12.2026.
 //
 // "kinds" is a list of account kinds (Kefiya Login.account_kind, e.g.
 // ["Current Account"]). Given, only accesses of those kinds are fetched --

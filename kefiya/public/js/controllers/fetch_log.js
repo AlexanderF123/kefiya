@@ -31,8 +31,16 @@ frappe.provide("kefiya");
             lines.push({ label: label, text: text, kind: kind || "ok" });
         }
 
+        // What "Girokonten abrufen" does not ask the bank for is left out:
+        // it used to stand here as "nothing delivered", which says the bank
+        // was asked and had nothing (23.12.2026).
+        var notAsked = x.scope === "transactions"
+            ? ["holdings", "statements", "credit_card", "transfer_limit"]
+            : [];
+
         // name = the identifier _optional_fetch uses on the server.
         function report(label, name, describe) {
+            if (notAsked.indexOf(name) >= 0) return;
             if (errs.indexOf(name) >= 0) {
                 add(label, __("Error") + ": "
                     + (why[name] || __("reason in the Error Log")), "err");
