@@ -1078,14 +1078,15 @@ kefiya.payment_outbox = function (root) {
 	}
 	view.openTanBox = openTanBox;
 
-	function handToBank(names, login, approving) {
+	function handToBank(names, login, approving, checked) {
 		expectTan(login, names);
 		view.busy = true;
 		frappe.call({
 			method: "kefiya.utils.client.send_transfer_outbox",
 			args: { transfer_names: JSON.stringify(names),
 				user_scope: login, confirmed: 1,
-				approve_drafts: approving ? 1 : 0 },
+				approve_drafts: approving ? 1 : 0,
+				checked_at_bank: checked ? 1 : 0 },
 			freeze: true,
 			freeze_message: approving
 				? __("Approving and sending …") : __("Sending to the bank …"),
@@ -1140,6 +1141,15 @@ kefiya.payment_outbox = function (root) {
 				},
 				changed: load,
 				sendNow: sendNow,
+			});
+		} else if (outcome === "error" && m.outcome_unknown) {
+			// The bank may have executed it already: only a person who
+			// looked can say that it did not. Asked for all of them again,
+			// not only the ones in doubt -- the batch goes as it was.
+			frappe.confirm(esc(m.message || "") + "<br><br><b>"
+				+ __("I looked in the online banking: the bank did NOT execute it. Send again?")
+				+ "</b>", function () {
+				handToBank(names, login, 1, 1);
 			});
 		} else if (outcome === "error" && m.not_due_yet) {
 			// Kept here for a later day: offered to pay it today, then sent

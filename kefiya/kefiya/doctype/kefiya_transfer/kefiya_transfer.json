@@ -29,6 +29,7 @@
   "bank_task_id",
   "sent_on",
   "vop_pending",
+  "release_unclear_since",
   "amended_from"
  ],
  "fields": [
@@ -172,6 +173,15 @@
    "read_only": 1
   },
   {
+   "depends_on": "release_unclear_since",
+   "description": "A release was requested from the bank and its outcome is not known. Check the online banking before sending again.",
+   "fieldname": "release_unclear_since",
+   "fieldtype": "Datetime",
+   "label": "Release Outcome Unknown Since",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -202,7 +212,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-18 15:00:00.000000",
+ "modified": "2026-12-22 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Kefiya",
  "name": "Kefiya Transfer",

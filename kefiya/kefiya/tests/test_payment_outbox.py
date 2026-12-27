@@ -141,7 +141,7 @@ class TestSendingRefusesRatherThanGuesses(unittest.TestCase):
         approval: what goes to the bank now goes from handToBank(), and the
         approval happens inside that one call, behind the server's refusals."""
         body = _function(
-            _source(), "function handToBank(names, login, approving) {")
+            _source(), "function handToBank(names, login, approving, checked) {")
         self.assertIn("confirmed: 1", body)
         self.assertIn("approve_drafts", body)
 
