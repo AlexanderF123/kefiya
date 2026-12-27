@@ -2478,11 +2478,16 @@ class FinTSController(TanSession):
         """Fetch one specific electronic account statement document (HIEKA).
 
         May return binary content (e.g. PDF); the caller decides how to store it.
+        Asked by kefiya.utils.statement_pages: the library's own call keeps
+        the first page of a statement and drops the rest.
         """
+        from kefiya.utils import statement_pages
+
         with self.client_session():
             account = self._require_fints_account()
-            return self.fints_connection.get_statement(
-                account, number, year, file_format)
+            return statement_pages.fetch_statement(
+                self.fints_connection, account, number=number, year=year,
+                file_format=file_format)
 
     def get_fints_credit_card_transactions(self, credit_card_number=None,
                                            start_date=None, end_date=None):
