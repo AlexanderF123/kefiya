@@ -170,7 +170,8 @@ def _sources():
                   encoding="utf-8") as handle:
             found |= _js_strings(handle.read())
 
-    for doctype in ("kefiya_document_service", "kefiya_document_account"):
+    for doctype in ("kefiya_document_service", "kefiya_document_account",
+                    "kefiya_scalable_connection", "kefiya_scalable_account"):
         with open(_app_path("kefiya", "doctype", doctype, doctype + ".json"),
                   encoding="utf-8") as handle:
             meta = json.load(handle)
@@ -188,6 +189,10 @@ def _sources():
         js = h.read()
     found |= {m.group(1)
               for m in re.finditer(r'__\(\s*"((?:[^"\\]|\\.)*)"', js)}
+    with open(_app_path("kefiya", "doctype", "kefiya_scalable_connection",
+                        "kefiya_scalable_connection.js"),
+              encoding="utf-8") as handle:
+        found |= _js_strings(handle.read())
 
     python = ""
     for path in (("utils", "document_service.py"),
@@ -197,6 +202,10 @@ def _sources():
                  # nothing in a stored script notices. They are source
                  # strings now, so this test reads them.
                  ("utils", "outbox.py"),
+                 # Scalable Capital: the sign-in is explained step by step.
+                 ("utils", "scalable.py"),
+                 ("kefiya", "doctype", "kefiya_scalable_connection",
+                  "kefiya_scalable_connection.py"),
                  # The bank connection. Its messages reach the user through
                  # the fetch panel and the TAN prompt -- "the bank requires a
                  # TAN before transactions can be read" stood there in English

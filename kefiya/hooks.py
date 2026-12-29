@@ -191,6 +191,12 @@ scheduler_events = {
         "* * * * *": [
             "kefiya.utils.followup_fetch.run_due",
         ],
+        # Scalable Capital has no FinTS: its movements come from its own
+        # service, for every connection switched on. Nothing while there is
+        # none. Twice a day, because a session ends after a day without use.
+        "23 4,16 * * *": [
+            "kefiya.utils.scalable.fetch_all_connections",
+        ],
     },
     # One payment, one line in the forecast. Other apps write their lines at
     # their own times; the ladder catches up with them every hour, and runs

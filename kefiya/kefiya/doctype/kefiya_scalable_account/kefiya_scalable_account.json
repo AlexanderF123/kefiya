@@ -1,0 +1,85 @@
+{
+ "actions": [],
+ "creation": "2026-12-29 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "account_title",
+  "account_type",
+  "bank_account",
+  "fetch_from",
+  "enabled",
+  "column_break_state",
+  "fetched_until",
+  "external_id"
+ ],
+ "fields": [
+  {
+   "fieldname": "account_title",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Account at Scalable",
+   "read_only": 1
+  },
+  {
+   "fieldname": "account_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Scalable Account Type",
+   "options": "Broker Cash\nOvernight Savings",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bank_account",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Bank Account",
+   "options": "Bank Account"
+  },
+  {
+   "description": "Nothing older than this is fetched.",
+   "fieldname": "fetch_from",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Fetch Bookings From"
+  },
+  {
+   "default": "0",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "in_list_view": 1,
+   "label": "Enabled"
+  },
+  {
+   "fieldname": "column_break_state",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "fetched_until",
+   "fieldtype": "Datetime",
+   "label": "Fetched Until",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "external_id",
+   "fieldtype": "Data",
+   "label": "Scalable Account ID",
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Kefiya",
+ "name": "Kefiya Scalable Account",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

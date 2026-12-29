@@ -1215,3 +1215,67 @@ Nothing selected.,Nichts ausgewählt.
 Stopped with an error -- see below.,Mit einem Fehler beendet – Einzelheiten darunter.
 In progress...,Läuft ...
 Released in the banking app.,In der Banking-App freigegeben.
+Kefiya Scalable Connection,Kefiya Scalable-Verbindung
+Kefiya Scalable Account,Kefiya Scalable-Konto
+Connection Name,Name der Verbindung
+A name of your own for this Scalable login.,Ein eigener Name für diesen Scalable-Zugang.
+Fetch Automatically,Automatisch abrufen
+"Twice a day. While this is off, accounts are fetched only on request.","Zweimal täglich. Solange das aus ist, werden die Konten nur auf Anforderung abgerufen."
+Scalable Sign-in,Anmeldung bei Scalable
+Sign-in Required,Anmeldung nötig
+Signed In,Angemeldet
+Signed In By,Angemeldet von
+Login Allows Trading,Zugang erlaubt Handel
+Kefiya only reads. Set the access level in your Scalable profile to read-only and sign in again.,Kefiya liest nur. Bitte im Scalable-Profil die Zugriffsstufe auf „nur lesen“ stellen und neu anmelden.
+Scalable Accounts,Scalable-Konten
+"Filled by ""Load accounts"". Assign a Bank Account and activate each account that is to be fetched.","Wird über „Konten laden“ gefüllt. Jedem Konto, das abgerufen werden soll, ein Bankkonto zuordnen und es aktivieren."
+Token Expires At,Token gültig bis
+Account at Scalable,Konto bei Scalable
+Scalable Account Type,Art des Scalable-Kontos
+Broker Cash,Verrechnungskonto (Broker)
+Overnight Savings,Tagesgeld
+Fetch Bookings From,Umsätze abrufen ab
+Nothing older than this is fetched.,Älteres wird nicht abgerufen.
+Scalable Account ID,Scalable-Kontokennung
+Row {0}: enter the Bank Account and the first day to fetch before activating it.,Zeile {0}: Vor dem Aktivieren Bankkonto und ersten Abruftag eintragen.
+Row {0}: {1} is already assigned to another Scalable account.,Zeile {0}: {1} ist bereits einem anderen Scalable-Konto zugeordnet.
+Scalable fetch finished,Scalable-Abruf beendet
+This login could also place orders. Kefiya only reads. Set the access level in your Scalable profile to read-only and sign in again.,Dieser Zugang könnte auch Orders aufgeben. Kefiya liest nur. Bitte im Scalable-Profil die Zugriffsstufe auf „nur lesen“ stellen und neu anmelden.
+Sign in at Scalable,Bei Scalable anmelden
+Asking Scalable …,Anfrage bei Scalable …
+"{0} accounts found, {1} added.","{0} Konten gefunden, {1} hinzugefügt."
+The fetch runs in the background.,Der Abruf läuft im Hintergrund.
+"In your Scalable profile under Security, Agentic Investing, enable access with the level read-only.","Im Scalable-Profil unter Sicherheit, Agentic Investing den Zugriff mit der Stufe „nur lesen“ einschalten."
+Open the Scalable sign-in,Scalable-Anmeldung öffnen
+"After signing in, the browser shows a page that cannot be opened. That is expected.","Nach der Anmeldung zeigt der Browser eine Seite, die sich nicht öffnen lässt. Das ist richtig so."
+Copy the whole address from the address line of that page and paste it here.,Die ganze Adresse aus der Adresszeile dieser Seite kopieren und hier einfügen.
+Address of that page,Adresse dieser Seite
+Finish sign-in,Anmeldung abschließen
+Signed in at Scalable.,Bei Scalable angemeldet.
+Balance at Scalable,Saldo bei Scalable
+Not explained by bookings,Nicht durch Buchungen erklärt
+(zero when fetched from the first day on; otherwise the opening balance and what was not booked),"(null, wenn ab dem ersten Tag abgerufen wurde; sonst Anfangssaldo und nicht Gebuchtes)"
+Dry run: nothing was booked,Prüflauf: nichts wurde gebucht
+Another import is still running. Please try again in a few minutes.,Ein anderer Import läuft noch. Bitte in einigen Minuten erneut versuchen.
+Scalable could not be reached: {0},Scalable war nicht erreichbar: {0}
+Scalable answered {0} to the sign-in.,Scalable antwortete auf die Anmeldung mit {0}.
+"Scalable asks for a new sign-in. Open the connection and choose ""Sign in at Scalable"".",Scalable verlangt eine neue Anmeldung. Bitte die Verbindung öffnen und „Bei Scalable anmelden“ wählen.
+Scalable refuses further requests for now (too many). Please try again later.,Scalable lehnt derzeit weitere Anfragen ab (zu viele). Bitte später erneut versuchen.
+Scalable answered {0}.,Scalable antwortete mit {0}.
+{0} is not a reading call. Nothing was sent.,{0} ist kein lesender Aufruf. Es wurde nichts gesendet.
+Scalable reported: {0},Scalable meldete: {0}
+Scalable's list does not end. Nothing was booked.,Die Liste von Scalable endet nicht. Es wurde nichts gebucht.
+"{0} new, {1} already there","{0} neu, {1} schon vorhanden"
+{0} not settled yet,{0} noch nicht abgerechnet
+"not booked, please check: {0}","nicht gebucht, bitte prüfen: {0}"
+"{0} could not be booked, see the Error Log","{0} konnten nicht gebucht werden, siehe Fehlerprotokoll"
+"No account is active. Load the accounts, assign a Bank Account and activate them.","Kein Konto ist aktiv. Bitte Konten laden, ein Bankkonto zuordnen und aktivieren."
+Scalable did not register Kefiya ({0}).,Scalable hat Kefiya nicht registriert ({0}).
+This sign-in has expired. Please start it again.,Diese Anmeldung ist abgelaufen. Bitte neu beginnen.
+"Scalable refused the sign-in. Is access enabled in your Scalable profile under Security, Agentic Investing?","Scalable hat die Anmeldung abgelehnt. Ist der Zugriff im Scalable-Profil unter Sicherheit, Agentic Investing eingeschaltet?"
+This address belongs to another sign-in. Please start again.,Diese Adresse gehört zu einer anderen Anmeldung. Bitte neu beginnen.
+There is no code in this address. Copy the whole address line of the page that could not be opened; it begins with {0}.,"In dieser Adresse steht kein Code. Bitte die ganze Adresszeile der Seite kopieren, die sich nicht öffnen ließ; sie beginnt mit {0}."
+Scalable did not accept the code ({0}). Please start again.,Scalable hat den Code nicht angenommen ({0}). Bitte neu beginnen.
+Overnight savings: {0},Tagesgeld: {0}
+Stopped with an error. See the Error Log.,Mit einem Fehler beendet. Siehe Fehlerprotokoll.
+Scalable asks for a new sign-in,Scalable verlangt eine neue Anmeldung

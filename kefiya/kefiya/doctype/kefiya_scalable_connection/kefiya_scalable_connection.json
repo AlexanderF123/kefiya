@@ -1,0 +1,147 @@
+{
+ "actions": [],
+ "autoname": "field:connection_name",
+ "creation": "2026-12-29 12:00:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "connection_name",
+  "enabled",
+  "column_break_main",
+  "connection_state",
+  "signed_in_by",
+  "trading_allowed",
+  "accounts_section",
+  "accounts",
+  "state_section",
+  "last_run_on",
+  "last_run_summary",
+  "client_id",
+  "token_expires_at"
+ ],
+ "fields": [
+  {
+   "description": "A name of your own for this Scalable login.",
+   "fieldname": "connection_name",
+   "fieldtype": "Data",
+   "label": "Connection Name",
+   "reqd": 1,
+   "unique": 1
+  },
+  {
+   "default": "0",
+   "description": "Twice a day. While this is off, accounts are fetched only on request.",
+   "fieldname": "enabled",
+   "fieldtype": "Check",
+   "label": "Fetch Automatically"
+  },
+  {
+   "fieldname": "column_break_main",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Sign-in Required",
+   "fieldname": "connection_state",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Scalable Sign-in",
+   "no_copy": 1,
+   "options": "Sign-in Required\nSigned In",
+   "read_only": 1
+  },
+  {
+   "fieldname": "signed_in_by",
+   "fieldtype": "Link",
+   "label": "Signed In By",
+   "no_copy": 1,
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "description": "Kefiya only reads. Set the access level in your Scalable profile to read-only and sign in again.",
+   "fieldname": "trading_allowed",
+   "fieldtype": "Check",
+   "label": "Login Allows Trading",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "accounts_section",
+   "fieldtype": "Section Break",
+   "label": "Scalable Accounts"
+  },
+  {
+   "description": "Filled by \"Load accounts\". Assign a Bank Account and activate each account that is to be fetched.",
+   "fieldname": "accounts",
+   "fieldtype": "Table",
+   "label": "Scalable Accounts",
+   "no_copy": 1,
+   "options": "Kefiya Scalable Account"
+  },
+  {
+   "collapsible": 1,
+   "fieldname": "state_section",
+   "fieldtype": "Section Break",
+   "label": "Last run"
+  },
+  {
+   "fieldname": "last_run_on",
+   "fieldtype": "Datetime",
+   "label": "Last Run On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "last_run_summary",
+   "fieldtype": "Small Text",
+   "label": "Last Run Summary",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "client_id",
+   "fieldtype": "Data",
+   "hidden": 1,
+   "label": "Client ID",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "token_expires_at",
+   "fieldtype": "Int",
+   "hidden": 1,
+   "label": "Token Expires At",
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-29 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Kefiya",
+ "name": "Kefiya Scalable Connection",
+ "naming_rule": "By fieldname",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "System Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Accounts Manager",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

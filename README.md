@@ -31,6 +31,9 @@ Kefiya is made for small and medium-sized companies in Germany that keep their b
 - Transactions that are already in ERPNext are recognised and not imported twice.
 - The data the bank sent is kept with every import, so you can always trace where a booking came from.
 
+**Scalable Capital**
+- Cash and overnight savings accounts are read through Scalable's own service, without storing your Scalable password. Kefiya only reads; it never places an order.
+
 **Bank statement files**
 - Upload a CSV statement when a bank or service has no FinTS, for example PayPal or a credit card.
 - Built-in templates for DKB current accounts, DKB VISA cards and PayPal.
